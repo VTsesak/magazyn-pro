@@ -6,6 +6,9 @@ import {
   LogOut,
   Plus,
   Blocks,
+  RefreshCw,
+  BookOpen,
+  Zap,
 } from 'lucide-react';
 import { Customer, DocumentRecord, Expense, NavSection, Order, Product, Purchase, Supplier, SystemPerfInfo, User } from './lib/types';
 import { dbCall, getSystemPerfInfo } from './lib/api';
@@ -56,6 +59,7 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [newSaleOpen, setNewSaleOpen] = useState(false);
   const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
+  const [hasAppUpdate, setHasAppUpdate] = useState(false);
 
   const [settings, setSettings] = useState<Record<string, string>>({
     store_name: 'Магазин Pro',
@@ -286,10 +290,29 @@ export default function App() {
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 mb-1 flex items-center gap-2">
                   <span>{d.settingsMenu.accessGroup}</span><span className="flex-1 h-px bg-[#E5E7EB]" />
                 </div>
-                {itemBtn(d.settingsMenu.users, activeTab === 'users', () => setActiveTab('users'), <BuyersIcon className="w-4 h-4" />)}
-                {itemBtn(d.settingsMenu.audit, activeTab === 'audit', () => setActiveTab('audit'), <OrderListsIcon className="w-4 h-4" />)}
+                <div className="space-y-0.5 mb-4">
+                  {itemBtn(d.settingsMenu.users, activeTab === 'users', () => setActiveTab('users'), <BuyersIcon className="w-4 h-4" />)}
+                  {itemBtn(d.settingsMenu.audit, activeTab === 'audit', () => setActiveTab('audit'), <OrderListsIcon className="w-4 h-4" />)}
+                </div>
               </>
             )}
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 mb-1 flex items-center gap-2">
+              <span>{d.settingsMenu.systemGroup}</span><span className="flex-1 h-px bg-[#E5E7EB]" />
+            </div>
+            <div className="space-y-0.5">
+              {itemBtn(d.settingsMenu.performance, activeTab === 'theme', () => setActiveTab('theme'), <Zap className="w-4 h-4" />)}
+              <button
+                onClick={() => setActiveTab('updates')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${activeTab === 'updates' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <span className={activeTab === 'updates' ? 'text-blue-600' : 'text-slate-400'}><RefreshCw className="w-4 h-4" /></span>
+                  <span>{d.settingsMenu.updates}</span>
+                </span>
+                {hasAppUpdate && <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Доступне оновлення" />}
+              </button>
+              {itemBtn(d.settingsMenu.guide, activeTab === 'guide', () => setActiveTab('guide'), <BookOpen className="w-4 h-4" />)}
+            </div>
           </>
         );
       default:
@@ -415,6 +438,7 @@ export default function App() {
               onSaveSettings={handleSaveSettings}
               onNavigateTab={(tb) => setActiveTab(tb)}
               onOpenLoyalty={() => navigate('modules', 'loyalty')}
+              onUpdateBadgeChange={setHasAppUpdate}
               requireAdmin={requireAdmin}
             />
           )}

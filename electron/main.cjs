@@ -266,7 +266,7 @@ function handleDbCall(channel, payload = {}) {
     case 'orders:list': {
       const isAdmin = payload.role === 'admin';
       const orders = db.prepare(`
-        SELECT o.*, c.name as customer_name, u.name as user_name
+        SELECT o.*, COALESCE(c.name, NULLIF(o.customer_name_override, '')) as customer_name, u.name as user_name
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         LEFT JOIN users u ON u.id = o.user_id
@@ -285,6 +285,8 @@ function handleDbCall(channel, payload = {}) {
         paid_amount = 0, discount = 0, loyalty_discount = 0, loyalty_points_used = 0,
         delivery_enabled = 0, delivery_service = '', delivery_type = 'branch',
         delivery_tracking = '', delivery_address = '', notes = '', items = [],
+        source = 'store', recipient_name = '', recipient_phone = '', payments_json = '[]',
+        delivery_cost = 0, gift_wrap_cost = 0, customer_name_override = '', custom_status_label = '',
       } = payload;
       const shouldDeduct = status === 'paid' || status === 'completed';
       const tx = db.transaction(() => {
@@ -295,36 +297,179 @@ function handleDbCall(channel, payload = {}) {
           const unitPrice = Number(it.unit_price ?? prod?.sale_price ?? 0);
           const unitCost = Number(prod?.cost_price ?? 0);
           const qty = Number(it.qty || 1);
-          subtotal += unitPrice * qty;
+          const itemDisc = Number(it.discount || 0);
+          subtotal += Math.max(0, unitPrice * qty - itemDisc);
           totalCost += unitCost * qty;
-          return { ...it, product_name: it.product_name || prod?.name || 'Товар', sku: prod?.sku || '', qty, unit_price: unitPrice, unit_cost: unitCost };
+          return { ...it, product_name: it.product_name || prod?.name || 'Товар', sku: prod?.sku || '', qty, unit_price: unitPrice, unit_cost: unitCost, discount: itemDisc };
         });
-        const total = Math.max(0, subtotal - Number(discount || 0) - Number(loyalty_discount || 0));
+        const total = Math.max(0, subtotal - Number(discount || 0) - Number(loyalty_discount || 0) + Number(delivery_cost || 0) + Number(gift_wrap_cost || 0));
         const safePaid = payment_status === 'paid_full' ? total : payment_status === 'unpaid' || payment_status === 'cod' ? 0 : Math.min(total, Number(paid_amount || 0));
         const orderNo = `ORD-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
         const res = db.prepare(`
-          INSERT INTO orders (order_number, customer_id, user_id, status, payment_method, payment_status, paid_amount, subtotal, discount, loyalty_discount, loyalty_points_used, loyalty_points_earned, total, total_cost, delivery_enabled, delivery_service, delivery_type, delivery_tracking, delivery_address, notes, stock_deducted, loyalty_recorded, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+          INSERT INTO orders (order_number, customer_id, user_id, status, payment_method, payment_status, paid_amount, subtotal, discount, loyalty_discount, loyalty_points_used, loyalty_points_earned, total, total_cost, delivery_enabled, delivery_service, delivery_type, delivery_tracking, delivery_address, notes, stock_deducted, loyalty_recorded, source, recipient_name, recipient_phone, payments_json, delivery_cost, gift_wrap_cost, customer_name_override, custom_status_label, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           orderNo, customer_id || null, actor?.id ?? null, status, payment_method, payment_status, safePaid, subtotal,
           Number(discount || 0), Number(loyalty_discount || 0), Number(loyalty_points_used || 0), total, totalCost,
-          delivery_enabled ? 1 : 0, delivery_service || '', delivery_type || 'branch', delivery_tracking || '', delivery_address || '', notes, shouldDeduct ? 1 : 0, now
+          delivery_enabled ? 1 : 0, delivery_service || '', delivery_type || 'branch', delivery_tracking || '', delivery_address || '', notes, shouldDeduct ? 1 : 0,
+          source || 'store', recipient_name || '', recipient_phone || '', typeof payments_json === 'string' ? payments_json : JSON.stringify(payments_json || []),
+          Number(delivery_cost || 0), Number(gift_wrap_cost || 0), customer_name_override || '', custom_status_label || '', now
         );
         const orderId = Number(res.lastInsertRowid);
-        const insItem = db.prepare('INSERT INTO order_items (order_id, product_id, product_name, sku, qty, unit_price, unit_cost) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        const insItem = db.prepare('INSERT INTO order_items (order_id, product_id, product_name, sku, qty, unit_price, unit_cost, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         const decStock = db.prepare('UPDATE products SET stock_qty = stock_qty - ?, updated_at = ? WHERE id = ?');
         for (const it of enriched) {
-          insItem.run(orderId, it.product_id || null, it.product_name, it.sku, it.qty, it.unit_price, it.unit_cost);
+          insItem.run(orderId, it.product_id || null, it.product_name, it.sku, it.qty, it.unit_price, it.unit_cost, it.discount || 0);
           if (shouldDeduct && it.product_id) decStock.run(it.qty, now, it.product_id);
         }
         if (shouldDeduct && customer_id) {
           db.prepare('UPDATE customers SET total_spent = total_spent + ?, last_purchase_at = ? WHERE id = ?').run(total, now, customer_id);
           recordOrderLoyalty(db, { id: orderId, order_number: orderNo, total, loyalty_discount, loyalty_points_used, loyalty_recorded: 0 }, customer_id, actor, now);
         }
-        storeDb.logAudit(actor, 'order.create', 'order', orderId, { orderNo, total, status, payment_method, payment_status });
+        storeDb.logAudit(actor, 'order.create', 'order', orderId, { orderNo, total, status, payment_method, payment_status, source });
         return { ok: true, id: orderId, order_number: orderNo };
       });
       return tx();
+    }
+    case 'orders:update': {
+      const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(payload.id);
+      if (!order) return { ok: false, error: 'order_not_found' };
+      const oldItems = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
+      const patch = payload.patch || {};
+      const nextItemsRaw = Array.isArray(payload.items) ? payload.items : null;
+
+      return db.transaction(() => {
+        const nextStatus = patch.status !== undefined ? patch.status : order.status;
+        const nextDeduct = (nextStatus === 'paid' || nextStatus === 'completed') ? 1 : 0;
+        const wasDeduct = order.stock_deducted ? 1 : 0;
+
+        // Build enriched items if updated, else keep existing
+        let finalItems = oldItems;
+        if (nextItemsRaw) {
+          finalItems = nextItemsRaw.map(it => {
+            const prod = it.product_id ? db.prepare('SELECT * FROM products WHERE id = ?').get(it.product_id) : null;
+            const unitPrice = Number(it.unit_price ?? prod?.sale_price ?? 0);
+            const unitCost = it.unit_cost != null ? Number(it.unit_cost) : Number(prod?.cost_price ?? 0);
+            const qty = Math.max(1, Number(it.qty || 1));
+            const itemDisc = Math.max(0, Number(it.discount || 0));
+            return {
+              product_id: it.product_id || null,
+              product_name: it.product_name || prod?.name || 'Товар',
+              sku: it.sku || prod?.sku || '',
+              qty,
+              unit_price: unitPrice,
+              unit_cost: unitCost,
+              discount: itemDisc,
+            };
+          });
+        }
+
+        // Compute stock delta per product_id
+        const oldDeductMap = new Map();
+        if (wasDeduct) {
+          for (const it of oldItems) if (it.product_id) oldDeductMap.set(it.product_id, (oldDeductMap.get(it.product_id) || 0) + Number(it.qty || 0));
+        }
+        const newDeductMap = new Map();
+        if (nextDeduct) {
+          for (const it of finalItems) if (it.product_id) newDeductMap.set(it.product_id, (newDeductMap.get(it.product_id) || 0) + Number(it.qty || 0));
+        }
+        const prodIds = new Set([...oldDeductMap.keys(), ...newDeductMap.keys()]);
+        for (const pid of prodIds) {
+          const delta = (newDeductMap.get(pid) || 0) - (oldDeductMap.get(pid) || 0);
+          if (delta !== 0) {
+            db.prepare('UPDATE products SET stock_qty = stock_qty - ?, updated_at = ? WHERE id = ?').run(delta, now, pid);
+          }
+        }
+
+        if (nextItemsRaw) {
+          db.prepare('DELETE FROM order_items WHERE order_id = ?').run(order.id);
+          const insItem = db.prepare('INSERT INTO order_items (order_id, product_id, product_name, sku, qty, unit_price, unit_cost, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+          for (const it of finalItems) {
+            insItem.run(order.id, it.product_id, it.product_name, it.sku, it.qty, it.unit_price, it.unit_cost, it.discount || 0);
+          }
+        }
+
+        const subtotal = finalItems.reduce((s, it) => s + Math.max(0, Number(it.qty || 1) * Number(it.unit_price || 0) - Number(it.discount || 0)), 0);
+        const totalCost = finalItems.reduce((s, it) => s + Number(it.qty || 1) * Number(it.unit_cost || 0), 0);
+        const nextDiscount = patch.discount !== undefined ? Number(patch.discount || 0) : Number(order.discount || 0);
+        const nextLoyaltyDisc = patch.loyalty_discount !== undefined ? Number(patch.loyalty_discount || 0) : Number(order.loyalty_discount || 0);
+        const nextDeliveryCost = patch.delivery_cost !== undefined ? Number(patch.delivery_cost || 0) : Number(order.delivery_cost || 0);
+        const nextGiftWrap = patch.gift_wrap_cost !== undefined ? Number(patch.gift_wrap_cost || 0) : Number(order.gift_wrap_cost || 0);
+        const total = Math.max(0, subtotal - nextDiscount - nextLoyaltyDisc + nextDeliveryCost + nextGiftWrap);
+
+        let nextPaymentsJson = patch.payments_json !== undefined
+          ? (typeof patch.payments_json === 'string' ? patch.payments_json : JSON.stringify(patch.payments_json))
+          : (order.payments_json || '[]');
+        let nextPayMethod = patch.payment_method !== undefined ? patch.payment_method : order.payment_method;
+        let nextPayStatus = patch.payment_status !== undefined ? patch.payment_status : order.payment_status;
+        let nextPaidAmount = patch.paid_amount !== undefined ? Number(patch.paid_amount || 0) : Number(order.paid_amount || 0);
+
+        if (patch.payments_json !== undefined) {
+          try {
+            const arr = typeof patch.payments_json === 'string' ? JSON.parse(patch.payments_json) : patch.payments_json;
+            if (Array.isArray(arr)) {
+              const sumPaid = arr.reduce((s, p) => s + Number(p.amount || 0), 0);
+              nextPaidAmount = sumPaid;
+              if (arr.length > 0) nextPayMethod = arr[0].method || nextPayMethod;
+              if (arr.length === 0) nextPayStatus = 'unpaid';
+              else if (arr.some(p => p.type === 'cod') && sumPaid === 0) nextPayStatus = 'cod';
+              else if (sumPaid >= total && total > 0) nextPayStatus = 'paid_full';
+              else nextPayStatus = 'partial';
+            }
+          } catch {}
+        } else if (nextPayStatus === 'paid_full') {
+          nextPaidAmount = total;
+        }
+
+        const nextCustomerId = patch.customer_id !== undefined ? (patch.customer_id || null) : order.customer_id;
+        const nextUserId = patch.user_id !== undefined ? (patch.user_id || null) : order.user_id;
+        const nextSource = patch.source !== undefined ? patch.source : (order.source || 'store');
+        const nextDelEnabled = patch.delivery_enabled !== undefined ? (patch.delivery_enabled ? 1 : 0) : order.delivery_enabled;
+        const nextDelService = patch.delivery_service !== undefined ? patch.delivery_service : (order.delivery_service || '');
+        const nextDelType = patch.delivery_type !== undefined ? patch.delivery_type : (order.delivery_type || 'branch');
+        const nextDelTracking = patch.delivery_tracking !== undefined ? patch.delivery_tracking : (order.delivery_tracking || '');
+        const nextDelAddress = patch.delivery_address !== undefined ? patch.delivery_address : (order.delivery_address || '');
+        const nextRecipName = patch.recipient_name !== undefined ? patch.recipient_name : (order.recipient_name || '');
+        const nextRecipPhone = patch.recipient_phone !== undefined ? patch.recipient_phone : (order.recipient_phone || '');
+        const nextCustOverride = patch.customer_name_override !== undefined ? patch.customer_name_override : (order.customer_name_override || '');
+        const nextCustomStatus = patch.custom_status_label !== undefined ? patch.custom_status_label : (order.custom_status_label || '');
+        const nextNotes = patch.notes !== undefined ? patch.notes : (order.notes || '');
+        const nextCreatedAt = patch.created_at !== undefined && patch.created_at ? patch.created_at : order.created_at;
+
+        db.prepare(`
+          UPDATE orders SET
+            customer_id=?, user_id=?, status=?, payment_method=?, payment_status=?, paid_amount=?,
+            subtotal=?, discount=?, loyalty_discount=?, total=?, total_cost=?,
+            delivery_enabled=?, delivery_service=?, delivery_type=?, delivery_tracking=?, delivery_address=?,
+            notes=?, stock_deducted=?, source=?, recipient_name=?, recipient_phone=?, payments_json=?,
+            delivery_cost=?, gift_wrap_cost=?, customer_name_override=?, custom_status_label=?, created_at=?
+          WHERE id=?
+        `).run(
+          nextCustomerId, nextUserId, nextStatus, nextPayMethod, nextPayStatus, nextPaidAmount,
+          subtotal, nextDiscount, nextLoyaltyDisc, total, totalCost,
+          nextDelEnabled, nextDelService, nextDelType, nextDelTracking, nextDelAddress,
+          nextNotes, nextDeduct, nextSource, nextRecipName, nextRecipPhone, nextPaymentsJson,
+          nextDeliveryCost, nextGiftWrap, nextCustOverride, nextCustomStatus, nextCreatedAt,
+          order.id
+        );
+
+        // Sync customer total_spent & loyalty when transitioning into/out of deducted
+        if (nextDeduct && !wasDeduct && nextCustomerId) {
+          db.prepare('UPDATE customers SET total_spent = total_spent + ?, last_purchase_at = ? WHERE id = ?').run(total, now, nextCustomerId);
+          recordOrderLoyalty(db, { ...order, total }, nextCustomerId, actor, now);
+        } else if (!nextDeduct && wasDeduct && order.customer_id) {
+          db.prepare('UPDATE customers SET total_spent = MAX(0, total_spent - ?) WHERE id = ?').run(order.total, order.customer_id);
+        }
+
+        // Build concise audit diff
+        const changes = {};
+        for (const k of Object.keys(patch)) {
+          if (order[k] !== patch[k]) changes[k] = { from: order[k], to: patch[k] };
+        }
+        if (nextItemsRaw) changes.items = { count: finalItems.length, total };
+        storeDb.logAudit(actor, 'order.update', 'order', order.id, changes);
+        return { ok: true, id: order.id, total };
+      })();
     }
     case 'orders:updateStatus': {
       const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(payload.id);
@@ -481,6 +626,12 @@ function handleDbCall(channel, payload = {}) {
         }
       })();
       return { ok: true, inserted, updated };
+    }
+
+    case 'system:integrity': {
+      const row = db.prepare('PRAGMA integrity_check').get();
+      const val = row ? Object.values(row)[0] : 'ok';
+      return { ok: val === 'ok', result: String(val) };
     }
 
     default:

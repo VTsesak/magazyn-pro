@@ -95,6 +95,15 @@ export interface OrderItem {
   qty: number;
   unit_price: number;
   unit_cost?: number | null;
+  discount?: number;
+}
+
+export interface OrderPaymentEntry {
+  id: number;
+  method: string;
+  type: 'full' | 'prepay' | 'partial' | 'cod';
+  amount: number;
+  date?: string;
 }
 
 export interface Order {
@@ -102,17 +111,23 @@ export interface Order {
   order_number: string;
   customer_id: number | null;
   customer_name?: string | null;
+  customer_name_override?: string;
   user_id: number | null;
   user_name?: string | null;
+  source?: string;
   status: OrderStatus;
+  custom_status_label?: string;
   payment_method: string;
   payment_status?: PaymentStatus;
   paid_amount?: number;
+  payments_json?: string;
   subtotal: number;
   discount: number;
   loyalty_discount?: number;
   loyalty_points_used?: number;
   loyalty_points_earned?: number;
+  delivery_cost?: number;
+  gift_wrap_cost?: number;
   total: number;
   total_cost: number | null;
   delivery_enabled?: number;
@@ -120,6 +135,8 @@ export interface Order {
   delivery_type?: 'branch' | 'courier';
   delivery_tracking?: string;
   delivery_address?: string;
+  recipient_name?: string;
+  recipient_phone?: string;
   notes: string;
   stock_deducted: number;
   created_at: string;

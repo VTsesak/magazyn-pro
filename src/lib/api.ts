@@ -224,15 +224,78 @@ async function browserDbCall(channel: string, payload: any = {}) {
         }
       }
       db.orders.unshift({
-        id, order_number, customer_id: customer_id || null, customer_name: cust?.name || null, user_id: actor?.id ?? null, user_name: actor?.name || 'System',
-        status, payment_method, payment_status, paid_amount: safePaid, subtotal, discount: Number(discount || 0),
+        id, order_number, customer_id: customer_id || null, customer_name: cust?.name || payload.customer_name_override || null, customer_name_override: payload.customer_name_override || '',
+        user_id: actor?.id ?? null, user_name: actor?.name || 'System', source: payload.source || 'store',
+        status, custom_status_label: payload.custom_status_label || '', payment_method, payment_status, paid_amount: safePaid,
+        payments_json: typeof payload.payments_json === 'string' ? payload.payments_json : JSON.stringify(payload.payments_json || []),
+        subtotal, discount: Number(discount || 0), delivery_cost: Number(payload.delivery_cost || 0), gift_wrap_cost: Number(payload.gift_wrap_cost || 0),
         loyalty_discount: Number(loyalty_discount || 0), loyalty_points_used: Number(loyalty_points_used || 0), loyalty_points_earned: earned,
-        total, total_cost, delivery_enabled: delivery_enabled ? 1 : 0, delivery_service, delivery_type, delivery_tracking, delivery_address,
+        total: Math.max(0, total + Number(payload.delivery_cost || 0) + Number(payload.gift_wrap_cost || 0)), total_cost,
+        delivery_enabled: delivery_enabled ? 1 : 0, delivery_service, delivery_type, delivery_tracking, delivery_address,
+        recipient_name: payload.recipient_name || '', recipient_phone: payload.recipient_phone || '',
         notes, stock_deducted: shouldDeduct ? 1 : 0, loyalty_recorded: shouldDeduct ? 1 : 0, created_at: now, items: enriched,
       });
       addAudit(db, actor, 'order.create', 'order', id, { order_number, total, payment_method, payment_status });
       saveDb(db);
       return { ok: true, id, order_number };
+    }
+    case 'orders:update': {
+      const o = db.orders.find((x: any) => x.id === payload.id);
+      if (!o) return { ok: false };
+      const patch = payload.patch || {};
+      const nextStatus = patch.status !== undefined ? patch.status : o.status;
+      const nextDeduct = (nextStatus === 'paid' || nextStatus === 'completed') ? 1 : 0;
+      const wasDeduct = o.stock_deducted ? 1 : 0;
+      const oldItems = o.items || [];
+      const finalItems = Array.isArray(payload.items) ? payload.items.map((it: any) => {
+        const prod = db.products.find((p: any) => p.id === it.product_id);
+        return {
+          product_id: it.product_id || null,
+          product_name: it.product_name || prod?.name || 'Товар',
+          sku: it.sku || prod?.sku || '',
+          qty: Math.max(1, Number(it.qty || 1)),
+          unit_price: Number(it.unit_price ?? prod?.sale_price ?? 0),
+          unit_cost: it.unit_cost != null ? Number(it.unit_cost) : Number(prod?.cost_price ?? 0),
+          discount: Math.max(0, Number(it.discount || 0)),
+        };
+      }) : oldItems;
+
+      // Apply stock delta
+      const oldMap = new Map<number, number>();
+      if (wasDeduct) for (const it of oldItems) if (it.product_id) oldMap.set(it.product_id, (oldMap.get(it.product_id) || 0) + Number(it.qty || 0));
+      const newMap = new Map<number, number>();
+      if (nextDeduct) for (const it of finalItems) if (it.product_id) newMap.set(it.product_id, (newMap.get(it.product_id) || 0) + Number(it.qty || 0));
+      for (const pid of new Set([...oldMap.keys(), ...newMap.keys()])) {
+        const delta = (newMap.get(pid) || 0) - (oldMap.get(pid) || 0);
+        const prod = db.products.find((p: any) => p.id === pid);
+        if (prod && delta !== 0) prod.stock_qty -= delta;
+      }
+
+      const subtotal = finalItems.reduce((s: number, it: any) => s + Math.max(0, Number(it.qty || 1) * Number(it.unit_price || 0) - Number(it.discount || 0)), 0);
+      const total_cost = finalItems.reduce((s: number, it: any) => s + Number(it.qty || 1) * Number(it.unit_cost || 0), 0);
+      Object.assign(o, patch, { items: finalItems, subtotal, total_cost, stock_deducted: nextDeduct });
+      o.total = Math.max(0, subtotal - Number(o.discount || 0) - Number(o.loyalty_discount || 0) + Number(o.delivery_cost || 0) + Number(o.gift_wrap_cost || 0));
+      if (patch.user_id !== undefined) {
+        const u = db.users.find((x: any) => x.id === Number(patch.user_id));
+        if (u) o.user_name = u.name;
+      }
+      if (patch.customer_id !== undefined) {
+        const c = db.customers.find((x: any) => x.id === Number(patch.customer_id));
+        o.customer_name = c ? c.name : (patch.customer_name_override || null);
+      } else if (patch.customer_name_override !== undefined) {
+        o.customer_name = patch.customer_name_override || null;
+      }
+      if (patch.payments_json !== undefined) {
+        const arr = typeof patch.payments_json === 'string' ? JSON.parse(patch.payments_json) : patch.payments_json;
+        o.payments_json = JSON.stringify(arr);
+        const sumPaid = arr.reduce((s: number, p: any) => s + Number(p.amount || 0), 0);
+        o.paid_amount = sumPaid;
+        if (arr.length > 0) o.payment_method = arr[0].method || o.payment_method;
+        o.payment_status = arr.length === 0 ? 'unpaid' : arr.some((p: any) => p.type === 'cod') && sumPaid === 0 ? 'cod' : sumPaid >= o.total && o.total > 0 ? 'paid_full' : 'partial';
+      }
+      addAudit(db, actor, 'order.update', 'order', o.id, patch);
+      saveDb(db);
+      return { ok: true, id: o.id, total: o.total };
     }
     case 'orders:updateStatus': {
       const o = db.orders.find((x: any) => x.id === payload.id);

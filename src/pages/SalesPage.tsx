@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, ChevronUp, Copy, ImageIcon, Plus, Search, Sparkles, Trash2, X, Award, Check } from 'lucide-react';
-import { Customer, Order, OrderStatus, PaymentStatus, Product, User } from '../lib/types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, ChevronUp, Copy, Pencil, Plus, Search, Trash2, X, Award, Check } from 'lucide-react';
+import { Customer, Order, OrderItem, OrderStatus, PaymentStatus, Product, User } from '../lib/types';
 import { dbCall } from '../lib/api';
 import { formatDateTime, formatMoney } from '../lib/format';
 import { PrintPreviewModal } from '../components/PrintPreviewModal';
 import { ColumnConfig, ColumnPickerModal, DEFAULT_ORDER_COLUMNS } from '../components/ColumnPickerModal';
 import { STATUS_GROUPS, StatusFilterModal } from '../components/StatusFilterModal';
+import { OrderExpandedCard } from '../components/OrderExpandedCard';
+import { HelpTip } from '../components/HelpTip';
 import ukDict from '../i18n/uk.json';
 import enDict from '../i18n/en.json';
 import {
@@ -92,6 +94,81 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [editStatus, setEditStatus] = useState<OrderStatus>('new');
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [inlineCell, setInlineCell] = useState<{ orderId: number; colId: string } | null>(null);
+  const [inlineVal, setInlineVal] = useState('');
+  const [inlineCustomCust, setInlineCustomCust] = useState('');
+
+  useEffect(() => {
+    dbCall('users:listAll').then((u: User[]) => { if (Array.isArray(u)) setAllUsers(u.filter(x => x.is_active !== 0)); });
+  }, []);
+
+  // Active sources, statuses, delivery & field permissions from SQLite settings
+  const activeSources = useMemo(() => {
+    try {
+      const parsed = JSON.parse(settings.sources_json || '[]');
+      if (Array.isArray(parsed) && parsed.length) {
+        return parsed.filter((s: any) => s.enabled !== false).map((s: any) => ({ id: s.type || s.id, label: s.name || s.label }));
+      }
+    } catch {}
+    return SOURCES;
+  }, [settings.sources_json]);
+
+  const activeDeliveryOptions = useMemo(() => {
+    try {
+      const parsed = JSON.parse(settings.delivery_services_json || '[]');
+      if (Array.isArray(parsed) && parsed.length) {
+        const list = parsed.filter((d: any) => d.enabled !== false).map((d: any) => ({ id: d.id, label: d.name }));
+        if (!list.some((x: any) => x.id === 'pickup')) list.unshift({ id: 'pickup', label: lang === 'en' ? 'Store pickup' : 'Самовивіз (Магазин)' });
+        return list;
+      }
+    } catch {}
+    return DELIVERY_OPTIONS;
+  }, [settings.delivery_services_json, lang]);
+
+  const statusChoices = useMemo(() => {
+    const base: Array<{ status: OrderStatus; label: string; dot: string }> = [
+      { status: 'new', label: lang === 'en' ? 'New' : 'Новий', dot: 'bg-sky-500' },
+      { status: 'draft', label: lang === 'en' ? 'Approval / Draft' : 'Погодження', dot: 'bg-amber-500' },
+      { status: 'paid', label: lang === 'en' ? 'Paid / In progress' : 'Оплачено / В роботі', dot: 'bg-indigo-500' },
+      { status: 'completed', label: lang === 'en' ? 'Completed' : 'Виконано', dot: 'bg-emerald-500' },
+      { status: 'cancelled', label: lang === 'en' ? 'Cancelled' : 'Відмінено', dot: 'bg-rose-500' },
+    ];
+    try {
+      const parsed = JSON.parse(settings.order_statuses_json || '[]');
+      if (Array.isArray(parsed) && parsed.length) {
+        return parsed.filter((s: any) => s.enabled !== false).map((s: any) => {
+          const g = String(s.group || 'new');
+          const mappedStatus: OrderStatus = g === 'cancelled' ? 'cancelled' : g === 'completed' ? 'completed' : g === 'delivery' || g === 'production' ? 'paid' : g === 'approval' ? 'draft' : 'new';
+          const dot = g === 'cancelled' ? 'bg-rose-500' : g === 'completed' ? 'bg-emerald-500' : g === 'delivery' ? 'bg-indigo-500' : g === 'approval' || g === 'production' ? 'bg-amber-500' : 'bg-sky-500';
+          return { status: mappedStatus, label: s.name, dot };
+        });
+      }
+    } catch {}
+    return base;
+  }, [settings.order_statuses_json, lang]);
+
+  const canEditField = (colId: string): boolean => {
+    if (user.role === 'guest') return false;
+    if (isAdmin) return true;
+    try {
+      const perms = JSON.parse(settings.order_field_perms_json || '[]');
+      if (Array.isArray(perms) && perms.length) {
+        const match = perms.find((p: any) => p.id === colId || p.key === colId);
+        if (match) {
+          if (match.enabled === false) return false;
+          if (Array.isArray(match.editRoles) && !match.editRoles.includes('Продавець') && !match.editRoles.includes('staff')) return false;
+        }
+      }
+    } catch {}
+    return true;
+  };
+
+  const handleUpdateOrder = async (orderId: number, patch: Record<string, any>, items?: OrderItem[]) => {
+    await dbCall('orders:update', { id: orderId, patch, items, __user: user });
+    setInlineCell(null);
+    onRefresh();
+  };
 
   // Per-user column config saved in SQLite settings
   const colKey = `orders_columns_user_${user.id}`;
@@ -183,77 +260,332 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
       payments.length === 0 ? 'unpaid' :
       primaryPay.type === 'cod' ? 'cod' :
       totalPaid >= grandTotal && grandTotal > 0 ? 'paid_full' : 'partial';
-    const orderStatus: OrderStatus = payStatus === 'paid_full' ? 'paid' : 'new';
+    const orderStatus: OrderStatus = editingOrder ? editStatus : (payStatus === 'paid_full' ? 'paid' : 'new');
 
-    await dbCall('orders:create', {
+    const payloadBody = {
       customer_id: customerId ? Number(customerId) : null,
       status: orderStatus,
+      source,
       payment_method: primaryPay?.method || 'cash',
       payment_status: payStatus,
       paid_amount: totalPaid,
+      payments_json: JSON.stringify(payments.map(p => ({ ...p, date: new Date().toISOString() }))),
       discount: Number(discount || 0),
       loyalty_discount: loyaltyDiscount,
       loyalty_points_used: Number(pointsToUse || 0),
+      delivery_cost: Number(deliveryCost || 0),
+      gift_wrap_cost: Number(giftWrapCost || 0),
       delivery_enabled: deliveryService !== 'pickup' ? 1 : 0,
       delivery_service: deliveryService === 'pickup' ? '' : deliveryService,
       delivery_type: deliveryService === 'courier' ? 'courier' : 'branch',
       delivery_tracking: deliveryTracking,
       delivery_address: deliveryAddress,
-      notes: [notes, tags ? `Теги: ${tags}` : '', deliveryDate ? `Дата: ${deliveryDate}` : '', `Джерело: ${source}`].filter(Boolean).join(' · '),
-      items: cart.map(c => ({ product_id: c.product_id, product_name: c.product_name, qty: c.qty, unit_price: c.unit_price })),
-      __user: user,
-    });
+      recipient_name: diffRecipient ? recipientName.trim() : '',
+      recipient_phone: diffRecipient ? recipientPhone.trim() : '',
+      notes: [notes, tags ? `Теги: ${tags}` : '', deliveryDate ? `Дата: ${deliveryDate}` : ''].filter(Boolean).join(' · '),
+    };
+    const itemsList = cart.map(c => ({ product_id: c.product_id, product_name: c.product_name, sku: c.sku, qty: c.qty, unit_price: c.unit_price }));
+
+    if (editingOrder) {
+      await dbCall('orders:update', { id: editingOrder.id, patch: payloadBody, items: itemsList, __user: user });
+    } else {
+      await dbCall('orders:create', { ...payloadBody, items: itemsList, __user: user });
+    }
+    setEditingOrder(null);
     setCart([]); setPayments([]); setDiscount(0); setPointsToUse(0); setTaxAmount(0); setDeliveryCost(0); setGiftWrapCost(0);
     setNotes(''); setTags(''); setDeliveryAddress(''); setDeliveryTracking(''); setCustomerId('');
+    setDiffRecipient(false); setRecipientName(''); setRecipientPhone('');
     onCloseNewSale();
     onRefresh();
   };
 
   const openOrderEditor = (o: Order) => {
     setEditingOrder(o);
-    setSource('store');
+    setSource(o.source || 'store');
     setCustomerId(o.customer_id ? String(o.customer_id) : '');
     setDeliveryService(o.delivery_enabled ? (o.delivery_service || 'novaposhta') : 'pickup');
     setDeliveryAddress(o.delivery_address || '');
     setDeliveryTracking(o.delivery_tracking || '');
     setNotes(o.notes || '');
     setDiscount(Number(o.discount || 0));
+    setDeliveryCost(Number(o.delivery_cost || 0));
+    setGiftWrapCost(Number(o.gift_wrap_cost || 0));
     setEditStatus(o.status);
-    setDiffRecipient(false);
-    setRecipientName('');
-    setRecipientPhone('');
+    setDiffRecipient(Boolean(o.recipient_name || o.recipient_phone));
+    setRecipientName(o.recipient_name || '');
+    setRecipientPhone(o.recipient_phone || '');
     setCart((o.items || []).map((it, idx) => ({ id: `e_${idx}_${it.product_id ?? 'm'}`, product_id: it.product_id, product_name: it.product_name, sku: it.sku || '', qty: it.qty, unit_price: it.unit_price })));
-    setPayments(o.payment_status === 'unpaid' ? [] : [{ id: 1, method: o.payment_method || 'cash', type: o.payment_status === 'partial' ? 'partial' : o.payment_status === 'cod' ? 'cod' : 'full', amount: Number(o.paid_amount || o.total) }]);
+    try {
+      const parsedPays = JSON.parse(o.payments_json || '[]');
+      if (Array.isArray(parsedPays) && parsedPays.length) setPayments(parsedPays);
+      else setPayments(o.payment_status === 'unpaid' ? [] : [{ id: 1, method: o.payment_method || 'cash', type: o.payment_status === 'partial' ? 'partial' : o.payment_status === 'cod' ? 'cod' : 'full', amount: Number(o.paid_amount || o.total) }]);
+    } catch {
+      setPayments(o.payment_status === 'unpaid' ? [] : [{ id: 1, method: o.payment_method || 'cash', type: o.payment_status === 'partial' ? 'partial' : o.payment_status === 'cod' ? 'cod' : 'full', amount: Number(o.paid_amount || o.total) }]);
+    }
     onOpenNewSale();
+  };
+
+  const toDateTimeLocal = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const renderCell = (o: Order, colId: string) => {
     const grp = STATUS_GROUPS.find(g => g.id === mapOrderToGroup(o)) || STATUS_GROUPS[0];
+    const isEditing = inlineCell?.orderId === o.id && inlineCell?.colId === colId;
+    const editable = canEditField(colId);
+
+    const pencilBtn = (onClick: () => void) => editable ? (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onClick(); }}
+        title={lang === 'en' ? 'Edit inline' : 'Редагувати на місці'}
+        className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-1 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-opacity shrink-0"
+      >
+        <Pencil className="w-3 h-3" />
+      </button>
+    ) : null;
+
     switch (colId) {
-      case 'order_number': return <button type="button" onClick={() => openOrderEditor(o)} className="font-semibold text-indigo-600 hover:underline">{o.order_number}</button>;
-      case 'source': return <span className="inline-flex items-center gap-1.5 text-xs"><SourceIcon id="store" className="w-4 h-4" /> Магазин</span>;
-      case 'created_at': return <span className="text-xs text-slate-500">{formatDateTime(o.created_at)}</span>;
-      case 'delivery_date': return <span className="text-xs text-slate-500">—</span>;
-      case 'status': return (
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${grp.pillCls}`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${grp.dotCls}`} />{grp.label}
-        </span>
-      );
-      case 'manager': return <span className="text-xs text-slate-700">{o.user_name || '—'}</span>;
-      case 'customer': return <span className="text-xs font-medium text-slate-900">{o.customer_name || 'Роздріб'}</span>;
-      case 'delivery_service': return o.delivery_enabled ? <span className="inline-flex items-center gap-1.5 text-xs"><DeliveryIcon id={o.delivery_service || 'novaposhta'} className="w-4 h-4" /> {DELIVERY_OPTIONS.find(d => d.id === o.delivery_service)?.label || o.delivery_service}</span> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-500"><DeliveryIcon id="pickup" className="w-4 h-4" /> Самовивіз</span>;
-      case 'tracking': return <span className="font-mono text-xs text-slate-600">{o.delivery_tracking || '—'}</span>;
-      case 'delivery_status': return <span className="text-xs text-slate-500">{o.delivery_enabled ? 'Очікується' : '—'}</span>;
-      case 'items': return <span className="text-xs text-slate-600">{(o.items || []).length} поз.</span>;
+      case 'order_number':
+        return <button type="button" onClick={() => openOrderEditor(o)} className="font-semibold text-indigo-600 hover:underline">{o.order_number}</button>;
+
+      case 'source': {
+        const curSrc = o.source || 'store';
+        const srcLabel = activeSources.find(s => s.id === curSrc)?.label || SOURCES.find(s => s.id === curSrc)?.label || curSrc;
+        if (isEditing) {
+          return (
+            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+              <select
+                autoFocus
+                defaultValue={curSrc}
+                onChange={e => handleUpdateOrder(o.id, { source: e.target.value })}
+                onBlur={() => setInlineCell(null)}
+                className="h-7 px-2 rounded-md border border-indigo-400 bg-white text-xs font-medium shadow-sm"
+              >
+                {activeSources.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1.5 text-xs">
+            <SourceIcon id={curSrc} className="w-4 h-4 shrink-0" />
+            <span>{srcLabel}</span>
+            {pencilBtn(() => setInlineCell({ orderId: o.id, colId }))}
+          </div>
+        );
+      }
+
+      case 'created_at':
+        if (isEditing) {
+          return (
+            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+              <input
+                autoFocus
+                type="datetime-local"
+                value={inlineVal}
+                onChange={e => setInlineVal(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && inlineVal) handleUpdateOrder(o.id, { created_at: new Date(inlineVal).toISOString() }); if (e.key === 'Escape') setInlineCell(null); }}
+                className="h-7 px-1.5 rounded-md border border-indigo-400 bg-white text-[11px]"
+              />
+              <button type="button" onClick={() => inlineVal && handleUpdateOrder(o.id, { created_at: new Date(inlineVal).toISOString() })} className="p-1 rounded bg-indigo-600 text-white"><Check className="w-3 h-3" /></button>
+              <button type="button" onClick={() => setInlineCell(null)} className="p-1 rounded border border-[#E5E7EB] bg-white text-slate-500"><X className="w-3 h-3" /></button>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1 text-xs text-slate-500">
+            <span>{formatDateTime(o.created_at)}</span>
+            {pencilBtn(() => { setInlineVal(toDateTimeLocal(o.created_at)); setInlineCell({ orderId: o.id, colId }); })}
+          </div>
+        );
+
+      case 'delivery_date':
+        return <span className="text-xs text-slate-500">—</span>;
+
+      case 'status':
+        if (isEditing) {
+          return (
+            <div className="relative" onClick={e => e.stopPropagation()}>
+              <div className="absolute left-0 top-0 z-40 w-48 bg-white rounded-xl border border-[#E5E7EB] shadow-xl py-1 space-y-0.5">
+                {statusChoices.map((st, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleUpdateOrder(o.id, { status: st.status, custom_status_label: st.label })}
+                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-slate-50 flex items-center gap-2 text-slate-800"
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${st.dot}`} />
+                    <span className="truncate">{st.label}</span>
+                  </button>
+                ))}
+                <button type="button" onClick={() => setInlineCell(null)} className="w-full px-3 py-1 text-[10px] text-slate-400 hover:text-slate-600 border-t border-[#E5E7EB] text-center">
+                  {lang === 'en' ? 'Cancel' : 'Скасувати'}
+                </button>
+              </div>
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${grp.pillCls}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${grp.dotCls}`} />{o.custom_status_label || grp.label}
+              </span>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1">
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${grp.pillCls}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${grp.dotCls}`} />{o.custom_status_label || grp.label}
+            </span>
+            {pencilBtn(() => setInlineCell({ orderId: o.id, colId }))}
+          </div>
+        );
+
+      case 'manager':
+        if (isEditing) {
+          return (
+            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+              <select
+                autoFocus
+                defaultValue={String(o.user_id || '')}
+                onChange={e => handleUpdateOrder(o.id, { user_id: Number(e.target.value) || null })}
+                onBlur={() => setInlineCell(null)}
+                className="h-7 px-2 rounded-md border border-indigo-400 bg-white text-xs shadow-sm"
+              >
+                {allUsers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1 text-xs text-slate-700">
+            <span>{o.user_name || '—'}</span>
+            {pencilBtn(() => setInlineCell({ orderId: o.id, colId }))}
+          </div>
+        );
+
+      case 'customer':
+        if (isEditing) {
+          return (
+            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+              <select
+                value={inlineVal}
+                onChange={e => {
+                  const v = e.target.value;
+                  setInlineVal(v);
+                  if (v) handleUpdateOrder(o.id, { customer_id: Number(v), customer_name_override: '' });
+                }}
+                className="h-7 px-1.5 rounded-md border border-indigo-400 bg-white text-xs max-w-[130px]"
+              >
+                <option value="">{lang === 'en' ? 'Custom / Retail' : 'Роздріб / вручну'}</option>
+                {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              {!inlineVal && (
+                <input
+                  autoFocus
+                  value={inlineCustomCust}
+                  onChange={e => setInlineCustomCust(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') handleUpdateOrder(o.id, { customer_id: null, customer_name_override: inlineCustomCust.trim() }); if (e.key === 'Escape') setInlineCell(null); }}
+                  placeholder={lang === 'en' ? 'Name / phone...' : 'Імʼя / тел...'}
+                  className="h-7 px-2 rounded-md border border-indigo-400 bg-white text-xs w-28"
+                />
+              )}
+              <button type="button" onClick={() => handleUpdateOrder(o.id, { customer_id: inlineVal ? Number(inlineVal) : null, customer_name_override: inlineVal ? '' : inlineCustomCust.trim() })} className="p-1 rounded bg-indigo-600 text-white"><Check className="w-3 h-3" /></button>
+              <button type="button" onClick={() => setInlineCell(null)} className="p-1 rounded border border-[#E5E7EB] bg-white text-slate-500"><X className="w-3 h-3" /></button>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1 text-xs font-medium text-slate-900">
+            <span>{o.customer_name || o.customer_name_override || (lang === 'en' ? 'Retail' : 'Роздріб')}</span>
+            {pencilBtn(() => { setInlineVal(o.customer_id ? String(o.customer_id) : ''); setInlineCustomCust(o.customer_name_override || ''); setInlineCell({ orderId: o.id, colId }); })}
+          </div>
+        );
+
+      case 'delivery_service': {
+        const curDel = o.delivery_enabled ? (o.delivery_service || 'novaposhta') : 'pickup';
+        if (isEditing) {
+          return (
+            <div className="relative" onClick={e => e.stopPropagation()}>
+              <div className="absolute left-0 top-0 z-40 w-48 bg-white rounded-xl border border-[#E5E7EB] shadow-xl py-1 space-y-0.5">
+                {activeDeliveryOptions.map(d => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => handleUpdateOrder(o.id, { delivery_enabled: d.id === 'pickup' ? 0 : 1, delivery_service: d.id === 'pickup' ? '' : d.id, delivery_type: d.id === 'courier' ? 'courier' : (o.delivery_type || 'branch') })}
+                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-slate-50 flex items-center gap-2 text-slate-800"
+                  >
+                    <DeliveryIcon id={d.id} className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{d.label}</span>
+                  </button>
+                ))}
+                <button type="button" onClick={() => setInlineCell(null)} className="w-full px-3 py-1 text-[10px] text-slate-400 hover:text-slate-600 border-t border-[#E5E7EB] text-center">
+                  {lang === 'en' ? 'Cancel' : 'Скасувати'}
+                </button>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs">
+                <DeliveryIcon id={curDel} className="w-4 h-4" />
+                <span>{activeDeliveryOptions.find(d => d.id === curDel)?.label || curDel}</span>
+              </span>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1.5 text-xs">
+            <DeliveryIcon id={curDel} className="w-4 h-4 shrink-0" />
+            <span className={curDel === 'pickup' ? 'text-slate-500' : 'text-slate-800'}>
+              {activeDeliveryOptions.find(d => d.id === curDel)?.label || curDel}
+            </span>
+            {pencilBtn(() => setInlineCell({ orderId: o.id, colId }))}
+          </div>
+        );
+      }
+
+      case 'tracking':
+        if (isEditing) {
+          return (
+            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+              <input
+                autoFocus
+                value={inlineVal}
+                onChange={e => setInlineVal(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleUpdateOrder(o.id, { delivery_tracking: inlineVal.trim() }); if (e.key === 'Escape') setInlineCell(null); }}
+                placeholder="2045..."
+                className="h-7 px-2 rounded-md border border-indigo-400 bg-white font-mono text-xs w-32"
+              />
+              <button type="button" onClick={() => handleUpdateOrder(o.id, { delivery_tracking: inlineVal.trim() })} className="p-1 rounded bg-indigo-600 text-white"><Check className="w-3 h-3" /></button>
+              <button type="button" onClick={() => setInlineCell(null)} className="p-1 rounded border border-[#E5E7EB] bg-white text-slate-500"><X className="w-3 h-3" /></button>
+            </div>
+          );
+        }
+        return (
+          <div className="group/cell inline-flex items-center gap-1 font-mono text-xs text-slate-600">
+            <span>{o.delivery_tracking || '—'}</span>
+            {o.delivery_tracking && (
+              <button
+                type="button"
+                onClick={e => { e.stopPropagation(); navigator.clipboard?.writeText(o.delivery_tracking || ''); setCopiedTtn(o.delivery_tracking || ''); setTimeout(() => setCopiedTtn(''), 1500); }}
+                title={copiedTtn === o.delivery_tracking ? 'OK' : (lang === 'en' ? 'Copy TTN' : 'Копіювати ТТН')}
+                className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-indigo-600"
+              >
+                {copiedTtn === o.delivery_tracking ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+              </button>
+            )}
+            {pencilBtn(() => { setInlineVal(o.delivery_tracking || ''); setInlineCell({ orderId: o.id, colId }); })}
+          </div>
+        );
+
+      case 'delivery_status': return <span className="text-xs text-slate-500">{o.delivery_enabled ? (lang === 'en' ? 'Pending' : 'Очікується') : '—'}</span>;
+      case 'items': return <span className="text-xs text-slate-600">{(o.items || []).length} {lang === 'en' ? 'pcs' : 'поз.'}</span>;
       case 'total': return (
         <div className="text-right">
           <div className="font-bold text-slate-900 text-xs">{formatMoney(o.total, currency)}</div>
           {isAdmin && (
             <div className="text-[10px] font-semibold text-emerald-600">
-              Прибуток: {formatMoney((o.total || 0) - Number(o.total_cost || 0), currency)}
+              {lang === 'en' ? 'Profit' : 'Прибуток'}: {formatMoney((o.total || 0) - Number(o.total_cost || 0), currency)}
             </div>
           )}
-          <div className="text-[10px] text-slate-400 inline-flex items-center gap-1">{renderPayIconById(o.payment_method, 'w-3 h-3')} {o.payment_status === 'partial' ? 'Частково' : o.payment_status === 'cod' ? 'Післяплата' : o.payment_status === 'unpaid' ? 'Не опл.' : 'Оплачено'}</div>
+          <div className="text-[10px] text-slate-400 inline-flex items-center gap-1">{renderPayIconById(o.payment_method, 'w-3 h-3')} {o.payment_status === 'partial' ? (lang === 'en' ? 'Partial' : 'Частково') : o.payment_status === 'cod' ? (lang === 'en' ? 'COD' : 'Післяплата') : o.payment_status === 'unpaid' ? (lang === 'en' ? 'Unpaid' : 'Не опл.') : (lang === 'en' ? 'Paid' : 'Оплачено')}</div>
         </div>
       );
       default: return '—';
@@ -305,7 +637,10 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
           <div className="w-9 h-9 rounded-lg bg-blue-500 text-white flex items-center justify-center shadow-sm">
             <OrdersIcon className="w-5 h-5" />
           </div>
-          <h2 className="text-base font-bold text-slate-900">{activeTab === 'payments' ? ot.paymentLogTitle : ot.title}</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-bold text-slate-900">{activeTab === 'payments' ? ot.paymentLogTitle : ot.title}</h2>
+            <HelpTip text={lang === 'en' ? 'Hover any cell and click ✏️ to edit inline without opening a modal. Click > on the left to expand items, split payments, and delivery.' : 'Наведіть на будь-яку клітинку та натисніть ✏️ для миттєвого редагування на місці. Стрілка > ліворуч розкриває позиції, оплати й доставку.'} />
+          </div>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder={ot.quickSearch} className="h-9 pl-9 pr-3 rounded-lg border border-[#E5E7EB] bg-white text-xs w-64" />
@@ -370,19 +705,6 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
             <tbody className="divide-y divide-[#E5E7EB]">
               {filtered.map(o => {
                 const isOpen = expandedId === o.id;
-                const paidAmt = o.payment_status === 'paid_full' ? o.total : Number(o.paid_amount || 0);
-                const leftAmt = Math.max(0, Number(o.total || 0) - paidAmt);
-                const payStatusText =
-                  o.payment_status === 'paid_full' ? 'Оплачено повністю' :
-                  o.payment_status === 'partial' ? 'Поділена (часткова) оплата' :
-                  o.payment_status === 'cod' ? 'Післяплата' : 'Не оплачено';
-                const payStatusCls =
-                  o.payment_status === 'paid_full' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                  o.payment_status === 'partial' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                  o.payment_status === 'cod' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                  'bg-rose-50 text-rose-700 border-rose-200';
-                const cust = customers.find(c => c.id === o.customer_id);
-
                 return (
                   <React.Fragment key={o.id}>
                     <tr className={`hover:bg-slate-50/70 ${isOpen ? 'bg-indigo-50/30' : ''}`}>
@@ -406,140 +728,19 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
                     {isOpen && (
                       <tr className="bg-[#F9FAFB]">
                         <td colSpan={visibleCols.length + 2} className="p-4">
-                          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-                            {/* Block 1: Позиції замовлення з фото */}
-                            <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2.5">
-                              <div className="font-semibold text-slate-900 border-b border-[#E5E7EB] pb-1.5">
-                                Позиції замовлення ({(o.items || []).length})
-                              </div>
-                              <div className="space-y-2">
-                                {(o.items || []).map((it, i) => {
-                                  const prod = products.find(p => p.id === it.product_id);
-                                  const isOneOff = !it.product_id;
-                                  return (
-                                    <div key={i} className="flex items-center gap-2.5 p-2 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB]">
-                                      <div className="w-10 h-10 rounded-lg border border-[#E5E7EB] bg-white flex items-center justify-center overflow-hidden shrink-0">
-                                        {prod?.image_data ? (
-                                          <img src={prod.image_data} alt={it.product_name} className="w-full h-full object-cover" />
-                                        ) : isOneOff ? (
-                                          <Sparkles className="w-4 h-4 text-amber-500" />
-                                        ) : (
-                                          <ImageIcon className="w-4 h-4 text-slate-300" />
-                                        )}
-                                      </div>
-                                      <div className="min-w-0 flex-1">
-                                        <div className="font-medium text-slate-900 truncate">{it.product_name}</div>
-                                        <div className="text-[10px] text-slate-400 font-mono">
-                                          {isOneOff ? 'Разовий товар' : (it.sku || prod?.sku || '—')} · {it.qty} × {formatMoney(it.unit_price, currency)}
-                                        </div>
-                                      </div>
-                                      <div className="font-bold text-slate-900 shrink-0">{formatMoney(it.qty * it.unit_price, currency)}</div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {/* Block 2: Деталі оплати */}
-                            <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2.5">
-                              <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-1.5">
-                                <span className="font-semibold text-slate-900">Деталі оплати</span>
-                                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${payStatusCls}`}>{payStatusText}</span>
-                              </div>
-                              <div className="space-y-1 text-slate-600">
-                                <div className="flex justify-between"><span>Сума товарів:</span><b>{formatMoney(o.subtotal || o.total, currency)}</b></div>
-                                {o.discount > 0 && <div className="flex justify-between text-emerald-700"><span>Знижка:</span><span>−{formatMoney(o.discount, currency)}</span></div>}
-                                {(o.loyalty_discount || 0) > 0 && <div className="flex justify-between text-purple-700"><span>Лояльність Pro:</span><span>−{formatMoney(o.loyalty_discount, currency)}</span></div>}
-                                <div className="flex justify-between text-sm font-bold text-slate-900 pt-1 border-t border-dashed border-[#E5E7EB]">
-                                  <span>Разом:</span><span>{formatMoney(o.total, currency)}</span>
-                                </div>
-                                {isAdmin && (
-                                  <div className="flex justify-between text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 mt-1.5">
-                                    <span>Чистий прибуток (Адмін):</span>
-                                    <span>{formatMoney((o.total || 0) - Number(o.total_cost || 0), currency)}</span>
-                                  </div>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const lines = [
-                                      `${settings.store_name || 'Магазин Pro'} — Замовлення ${o.order_number}`,
-                                      '',
-                                      'Товари:',
-                                      ...(o.items || []).map(it => `• ${it.product_name} × ${it.qty} = ${formatMoney(it.qty * it.unit_price, currency)}`),
-                                      '',
-                                      `Сума: ${formatMoney(o.total, currency)}`,
-                                      o.payment_status === 'partial' ? `Внесено: ${formatMoney(paidAmt, currency)} | До доплати: ${formatMoney(leftAmt, currency)}` : `Статус оплати: ${payStatusText}`,
-                                      settings.store_iban ? `IBAN (ФОП): ${settings.store_iban}` : '',
-                                      o.delivery_enabled ? `Доставка: ${o.delivery_service || ''} ${o.delivery_address || ''}` : 'Самовивіз з магазину',
-                                      o.delivery_tracking ? `ТТН: ${o.delivery_tracking}` : '',
-                                      '',
-                                      settings.receipt_footer || 'Дякуємо за покупку!',
-                                    ].filter(Boolean).join('\n');
-                                    navigator.clipboard?.writeText(lines);
-                                    setCopiedTtn(`MSG_${o.id}`);
-                                    setTimeout(() => setCopiedTtn(''), 2000);
-                                  }}
-                                  className="w-full mt-2 h-8 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold flex items-center justify-center gap-1.5"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                  {copiedTtn === `MSG_${o.id}` ? 'Скопійовано для Instagram!' : 'Скопіювати текст для клієнта'}
-                                </button>
-                              </div>
-                              {o.payment_status === 'partial' && (
-                                <div className="space-y-1.5 pt-2 border-t border-[#E5E7EB]">
-                                  <div className="text-[10px] font-semibold uppercase text-slate-400">Платежі</div>
-                                  <div className="p-2 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] flex items-center justify-between">
-                                    <span className="flex items-center gap-1.5">
-                                      {renderPayIconById(o.payment_method, 'w-3.5 h-3.5')}
-                                      <span>{formatDateTime(o.created_at).slice(0, 10)} · {o.payment_method}</span>
-                                    </span>
-                                    <b className="text-emerald-700">{formatMoney(paidAmt, currency)}</b>
-                                  </div>
-                                  <div className="flex justify-between text-[11px] pt-1">
-                                    <span>Внесено: <b className="text-emerald-700">{formatMoney(paidAmt, currency)}</b></span>
-                                    <span>До доплати: <b className="text-rose-600">{formatMoney(leftAmt, currency)}</b></span>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Block 3: Доставка та логістика */}
-                            <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2.5">
-                              <div className="font-semibold text-slate-900 border-b border-[#E5E7EB] pb-1.5">Доставка та логістика</div>
-                              <div className="flex items-center gap-2.5">
-                                <DeliveryIcon id={o.delivery_enabled ? (o.delivery_service || 'novaposhta') : 'pickup'} className="w-7 h-7" />
-                                <div>
-                                  <div className="font-semibold text-slate-900">
-                                    {o.delivery_enabled ? (DELIVERY_OPTIONS.find(d => d.id === o.delivery_service)?.label || o.delivery_service) : 'Самовивіз (Магазин)'}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    {o.delivery_enabled ? (o.delivery_type === 'courier' ? 'Курʼєр до дверей' : 'Відділення / Поштомат') : 'Видача у торговій залі'}
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="space-y-1 text-slate-600 pt-1">
-                                <div><span className="text-slate-400">Одержувач:</span> <b>{o.customer_name || 'Роздрібний покупець'}</b> {cust?.phone ? `· ${cust.phone}` : ''}</div>
-                                {o.delivery_address && <div><span className="text-slate-400">Куди їде:</span> {o.delivery_address}</div>}
-                                {o.delivery_tracking && (
-                                  <div className="flex items-center justify-between p-2 mt-1 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB]">
-                                    <span className="font-mono text-slate-800">ТТН: <b>{o.delivery_tracking}</b></span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard?.writeText(o.delivery_tracking || '');
-                                        setCopiedTtn(o.delivery_tracking || '');
-                                        setTimeout(() => setCopiedTtn(''), 1500);
-                                      }}
-                                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:underline"
-                                    >
-                                      <Copy className="w-3 h-3" /> {copiedTtn === o.delivery_tracking ? 'Скопійовано!' : 'Копіювати'}
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                          <OrderExpandedCard
+                            lang={lang}
+                            order={o}
+                            isAdmin={isAdmin}
+                            canEdit={canEditField}
+                            currency={currency}
+                            settings={settings}
+                            products={products}
+                            customers={customers}
+                            deliveryOptions={activeDeliveryOptions}
+                            paymentOptions={PAYMENT_OPTIONS}
+                            onUpdateOrder={handleUpdateOrder}
+                          />
                         </td>
                       </tr>
                     )}

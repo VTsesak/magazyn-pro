@@ -8,6 +8,8 @@ import { Lang, TRANSLATIONS } from '../i18n/translations';
 import { GeneralAndSourcesSettings } from './settings/GeneralAndSources';
 import { OrdersAndProductsSettings } from './settings/OrdersAndProducts';
 import { FinanceAndAdvancedSettings } from './settings/FinanceAndAdvanced';
+import { UpdatesPage } from './settings/UpdatesPage';
+import { UserGuidePage } from './settings/UserGuidePage';
 
 interface Props {
   lang: Lang;
@@ -20,6 +22,7 @@ interface Props {
   onSaveSettings: (vals: Record<string, string>) => Promise<void>;
   onNavigateTab: (tab: string) => void;
   onOpenLoyalty: () => void;
+  onUpdateBadgeChange?: (hasUpdate: boolean) => void;
   requireAdmin: (label: string, action: () => void) => void;
 }
 
@@ -32,7 +35,7 @@ const PRINTER_PROFILES: Array<{ id: PrinterProfile; label: string; desc: string 
   { id: 'A4', label: 'A4', desc: 'Повний лист / акт' },
 ];
 
-export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings, orders, perfInfo, perfModeActive, onSaveSettings, onNavigateTab, onOpenLoyalty, requireAdmin }) => {
+export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings, orders, perfInfo, perfModeActive, onSaveSettings, onNavigateTab, onOpenLoyalty, onUpdateBadgeChange, requireAdmin }) => {
   const t = TRANSLATIONS[lang];
   const isAdmin = user.role === 'admin';
   const [paths, setPaths] = useState({ dataDir: '', dbPath: '', backupsDir: '', attachmentsDir: '' });
@@ -45,7 +48,7 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
   const [newUserPin, setNewUserPin] = useState('4444');
   const [printSub, setPrintSub] = useState<'profiles' | 'templates'>('profiles');
   const [updStatus, setUpdStatus] = useState<{ state: string; version?: string; percent?: number; message?: string }>({ state: 'idle' });
-  const [appVersion, setAppVersion] = useState('2.1.0');
+  const [appVersion, setAppVersion] = useState('2.1.1');
 
   useEffect(() => {
     const updater = (window.crmAPI as any)?.updater;
@@ -234,6 +237,18 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
           </table>
         </div>
       ) : <div className="p-8 text-center text-xs text-slate-400 bg-white rounded-xl border border-[#E5E7EB]">{t.common.hiddenForStaff}</div>)}
+
+      {activeTab === 'updates' && (
+        <UpdatesPage
+          lang={lang}
+          settings={settings}
+          onSaveSettings={onSaveSettings}
+          onUpdateBadgeChange={onUpdateBadgeChange}
+          notify={notify}
+        />
+      )}
+
+      {activeTab === 'guide' && <UserGuidePage lang={lang} />}
 
       {activeTab === 'theme' && (
         <div className="space-y-4">

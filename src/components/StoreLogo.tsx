@@ -28,7 +28,7 @@ export const StoreLogo: React.FC<Props> = ({
     );
   }
   const safeInit = (initials || 'MP').trim().slice(0, 2).toUpperCase();
-  if (safeInit === 'MP' || safeInit === 'МП') {
+  if (safeInit === 'MP' || safeInit === 'МП' || safeInit === 'MA' || safeInit === 'МА') {
     return (
       <img
         src="./icon.png"

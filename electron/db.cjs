@@ -367,6 +367,16 @@ function createSchema(db) {
   safeAddColumn(db, 'orders', 'delivery_tracking', "TEXT DEFAULT ''");
   safeAddColumn(db, 'orders', 'delivery_address', "TEXT DEFAULT ''");
   safeAddColumn(db, 'orders', 'loyalty_recorded', 'INTEGER NOT NULL DEFAULT 0');
+  // Safe v2.1 migrations for inline editing
+  safeAddColumn(db, 'orders', 'source', "TEXT DEFAULT 'store'");
+  safeAddColumn(db, 'orders', 'recipient_name', "TEXT DEFAULT ''");
+  safeAddColumn(db, 'orders', 'recipient_phone', "TEXT DEFAULT ''");
+  safeAddColumn(db, 'orders', 'payments_json', "TEXT DEFAULT '[]'");
+  safeAddColumn(db, 'orders', 'delivery_cost', 'REAL NOT NULL DEFAULT 0');
+  safeAddColumn(db, 'orders', 'gift_wrap_cost', 'REAL NOT NULL DEFAULT 0');
+  safeAddColumn(db, 'orders', 'customer_name_override', "TEXT DEFAULT ''");
+  safeAddColumn(db, 'orders', 'custom_status_label', "TEXT DEFAULT ''");
+  safeAddColumn(db, 'order_items', 'discount', 'REAL NOT NULL DEFAULT 0');
 
   // Ensure v1.1 default settings exist
   const defaultSettings = {

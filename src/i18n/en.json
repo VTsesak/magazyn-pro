@@ -49,7 +49,11 @@
     "backups": "Database & Backups",
     "accessGroup": "ACCESS",
     "users": "Users",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "systemGroup": "SYSTEM",
+    "performance": "Language & Performance",
+    "updates": "App updates",
+    "guide": "Guide / How to use"
   },
   "roles": {
     "admin": "Administrator",
@@ -140,5 +144,106 @@
     "uploadLogo": "Upload PNG/SVG/JPG",
     "workingHours": "Working hours",
     "addSchedule": "Add schedule"
+  },
+  "updates": {
+    "title": "App updates",
+    "helpTip": "Checks GitHub Releases (VTsesak/magazyn-pro) for new versions and updates safely without touching your local SQLite database.",
+    "currentVersion": "Current version",
+    "lastChecked": "Last checked",
+    "checkBtn": "Check for updates",
+    "checking": "Checking...",
+    "downloadBtn": "Download",
+    "downloading": "Downloading update...",
+    "restartInstall": "Restart and install",
+    "upToDate": "You are running the latest version",
+    "newAvailable": "A new version is available",
+    "errorPrefix": "Could not check updates",
+    "autoWeekly": "Automatically check for updates (weekly)",
+    "autoWeeklySub": "Silently checks GitHub Releases in the background and shows a dot badge in the menu",
+    "dbSafeNote": "Data safety: your SQLite WAL database, product photos, and store logo live outside the install folder — updates never erase your data.",
+    "openedGithub": "Opened GitHub Release page",
+    "saved": "Update preferences saved"
+  },
+  "guide": {
+    "title": "Guide / How to use",
+    "subtitle": "Quick practical handbook for store owners and sellers — learn the full workflow in 5 minutes.",
+    "searchPlaceholder": "Search guide...",
+    "tipLabel": "Tip",
+    "noResults": "No matching topics found",
+    "sections": [
+      {
+        "id": "quickstart",
+        "icon": "🚀",
+        "title": "Quick start",
+        "summary": "Store profile, logo, team roles, and warehouses",
+        "steps": [
+          "Open Settings → General to fill in your store name, phone, address, tax/IBAN details, and upload your logo.",
+          "In Settings → Users (Admin only), add sellers with a quick 4-digit PIN. Sellers never see cost prices, margins, or net profit.",
+          "In Settings → Products → Warehouses, verify your locations (Main Warehouse, Store) or add new ones."
+        ],
+        "tip": "For low-spec PCs (Intel Celeron / 8 GB RAM), keep Performance Mode on Automatic — heavy blur and shadows disable automatically."
+      },
+      {
+        "id": "orders",
+        "icon": "🧾",
+        "title": "Working with orders",
+        "summary": "Creating orders, inline editing (✏️), split payments, and Instagram Direct copy",
+        "steps": [
+          "Click + Add order, choose the source (Store, Instagram, Telegram), customer, catalog items, or a manual one-off item.",
+          "Inline editing right in the table: hover any cell (Source, Status, Manager, Customer, Delivery service, Tracking code, Created time) and click the pencil icon ✏️ to edit and save immediately.",
+          "Click the arrow '>' on the left of any row to expand the 3-block card: add/edit/remove items (with automatic stock delta), add split payments (cash + card / IBAN), or edit delivery & separate recipient details.",
+          "Click Copy message for customer to copy a clean formatted summary (items, total, remaining balance, IBAN, tracking code) ready to paste into Instagram Direct or Telegram."
+        ],
+        "tip": "Changing item quantities updates inventory transactionally — only the exact difference is deducted or restored!"
+      },
+      {
+        "id": "funnels",
+        "icon": "🎯",
+        "title": "Sales funnels",
+        "summary": "Managing leads, drag-and-drop stages, and 1-click conversion to orders",
+        "steps": [
+          "Open Sales → Funnels and click + Add lead with @instagram handle, phone, and estimated amount.",
+          "Drag lead cards across columns (New → First contact → Follow-up → Won).",
+          "Open any lead card and click Create order to carry details straight into a new order."
+        ],
+        "tip": "Configure SLA timers and required fields before stage transitions in Settings → Funnels → Rules."
+      },
+      {
+        "id": "warehouse",
+        "icon": "📦",
+        "title": "Inventory & Stocktake Pro",
+        "summary": "Product photos, warehouse transfers, write-offs, and barcode inventory counts",
+        "steps": [
+          "Add items in Catalog → Products with photos, SKU, barcode, cost price, and sale price.",
+          "Use Transfer stock to move items between Main Warehouse and Store, or Write off with a mandatory reason and comment.",
+          "Open Modules → Stocktake Pro, start a count by warehouse/category, scan barcodes with audio beeps & blind mode, and approve as Admin to update stock."
+        ],
+        "tip": "Every transfer, write-off, and approved stocktake is logged in Stock movement and Audit log."
+      },
+      {
+        "id": "loyalty",
+        "icon": "🎁",
+        "title": "Loyalty Pro & receipts",
+        "summary": "Customer cashback points, 48/52/58/80 mm thermal printers, and custom HTML templates",
+        "steps": [
+          "Configure cashback % and point value in Modules → Loyalty Pro — customer balances appear automatically inside order forms.",
+          "Choose your thermal paper width (48 / 52 / 58 / 80 mm) or A5 / A4 in Settings → Print & printers with live receipt preview.",
+          "Create custom receipts or warranty cards in HTML Document Templates using placeholders like {{shop_name}}, {{items_table}}, {{total}}."
+        ],
+        "tip": "Click the printer icon on any row in Orders for instant Print Preview or PDF export."
+      },
+      {
+        "id": "backups",
+        "icon": "🛡️",
+        "title": "Data safety & backups",
+        "summary": "SQLite storage outside install folder, automatic backups, and safe updates",
+        "steps": [
+          "Your SQLite WAL database, product photos, and logo live outside the install folder in %APPDATA%\\MagazynPro\\data\\ (or your chosen custom folder).",
+          "Updating or reinstalling the app never deletes your data folder (deleteAppDataOnUninstall is disabled).",
+          "In Settings → Database & Backups, create manual backups, open the data folder, or restore any snapshot with Admin password confirmation."
+        ],
+        "tip": "On startup, the app automatically runs a daily backup and checks database health via PRAGMA integrity_check."
+      }
+    ]
   }
 }
