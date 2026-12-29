@@ -28,6 +28,16 @@ export const StoreLogo: React.FC<Props> = ({
     );
   }
   const safeInit = (initials || 'MP').trim().slice(0, 2).toUpperCase();
+  if (safeInit === 'MP' || safeInit === 'МП') {
+    return (
+      <img
+        src="./icon.png"
+        alt="Магазин Pro"
+        style={{ width: size, height: size }}
+        className={`rounded-xl object-cover shrink-0 shadow-sm ${className}`}
+      />
+    );
+  }
   return (
     <div
       style={{ width: size, height: size, backgroundColor: color || '#2563EB', fontSize: Math.max(11, Math.round(size * 0.36)) }}

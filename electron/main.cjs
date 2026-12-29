@@ -488,6 +488,13 @@ function handleDbCall(channel, payload = {}) {
 }
 
 function createWindow() {
+  const iconCandidates = [
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+    path.join(__dirname, '..', 'dist', 'icon.png'),
+    path.join(__dirname, '..', 'public', 'icon.png'),
+  ];
+  const appIcon = iconCandidates.find((p) => fs.existsSync(p));
+
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 860,
@@ -495,6 +502,7 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: '#F9FAFB',
     title: 'Магазин Pro',
+    icon: appIcon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

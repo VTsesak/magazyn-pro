@@ -48,7 +48,7 @@
       "target": [
         "nsis"
       ],
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -57,7 +57,10 @@
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
       "shortcutName": "Магазин Pro",
-      "artifactName": "MagazynPro-Setup-${version}.${ext}"
+      "artifactName": "MagazynPro-Setup-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     }
   }
 }
