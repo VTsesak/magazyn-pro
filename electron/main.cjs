@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { autoUpdater } = require('electron-updater');
 const { StoreDatabase, hashSecret, verifySecret, ensureDir } = require('./db.cjs');
 
 app.setName('MagazynPro');
@@ -503,6 +504,12 @@ function createWindow() {
     backgroundColor: '#F9FAFB',
     title: 'Магазин Pro',
     icon: appIcon,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#FFFFFF',
+      symbolColor: '#374151',
+      height: 52,
+    },
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -549,6 +556,43 @@ app.whenReady().then(async () => {
   });
 
   createWindow();
+
+  // Auto-updater (GitHub Releases: VTsesak/magazyn-pro)
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  const sendUpdate = (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updater:event', payload);
+  };
+  autoUpdater.on('checking-for-update', () => sendUpdate({ status: 'checking' }));
+  autoUpdater.on('update-available', (info) => sendUpdate({ status: 'available', version: info.version, releaseNotes: info.releaseNotes }));
+  autoUpdater.on('update-not-available', (info) => sendUpdate({ status: 'up-to-date', version: info?.version || app.getVersion() }));
+  autoUpdater.on('download-progress', (p) => sendUpdate({ status: 'downloading', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (info) => sendUpdate({ status: 'downloaded', version: info.version }));
+  autoUpdater.on('error', (err) => sendUpdate({ status: 'error', message: err?.message || 'Update check failed' }));
+
+  ipcMain.handle('updater:version', () => app.getVersion());
+  ipcMain.handle('updater:check', async () => {
+    try {
+      if (!app.isPackaged) return { ok: true, status: 'dev', version: app.getVersion() };
+      const res = await autoUpdater.checkForUpdates();
+      return { ok: true, version: res?.updateInfo?.version || app.getVersion() };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('updater:download', async () => {
+    try {
+      await autoUpdater.downloadUpdate();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('updater:install', () => {
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    return { ok: true };
+  });
+
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 

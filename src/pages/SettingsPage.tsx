@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Database, FolderOpen, HardDrive, Zap, Plus, RotateCcw, Globe, Printer } from 'lucide-react';
+import { Database, FolderOpen, HardDrive, Zap, Plus, RotateCcw, Globe, Printer, ArrowLeft, RefreshCw, Download } from 'lucide-react';
+import { HelpTip } from '../components/HelpTip';
 import { AuditLog, BackupEntry, Order, PrinterProfile, SystemPerfInfo, User } from '../lib/types';
 import { dbCall, getDataPaths } from '../lib/api';
 import { buildReceiptHtml, formatDateTime } from '../lib/format';
@@ -42,6 +43,19 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'staff'>('staff');
   const [newUserPin, setNewUserPin] = useState('4444');
+  const [printSub, setPrintSub] = useState<'profiles' | 'templates'>('profiles');
+  const [updStatus, setUpdStatus] = useState<{ state: string; version?: string; percent?: number; message?: string }>({ state: 'idle' });
+  const [appVersion, setAppVersion] = useState('2.1.0');
+
+  useEffect(() => {
+    const updater = (window.crmAPI as any)?.updater;
+    if (!updater) return;
+    updater.getVersion?.().then((v: string) => { if (v) setAppVersion(v); });
+    const unsub = updater.onEvent?.((ev: any) => {
+      setUpdStatus({ state: ev.status, version: ev.version, percent: ev.percent, message: ev.message });
+    });
+    return () => { if (typeof unsub === 'function') unsub(); };
+  }, []);
 
   const notify = (text: string) => {
     setSavedToast(text);
@@ -117,20 +131,42 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
         const previewHtml = buildReceiptHtml(sampleOrder, settings, profile);
         const previewWidth = profile === '48mm' ? 205 : profile === '52mm' ? 225 : profile === '58mm' ? 260 : profile === '80mm' ? 325 : profile === 'A5' ? 430 : 520;
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 space-y-4">
-              <div className="flex items-center gap-2.5"><Printer className="w-4 h-4 text-indigo-600" /><h3 className="text-sm font-semibold text-slate-900">Профіль ширини паперу / принтера</h3></div>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                {PRINTER_PROFILES.map(p => (
-                  <button key={p.id} onClick={() => onSaveSettings({ printer_profile: p.id })} className={`p-3 rounded-xl border text-left ${profile === p.id ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-[#E5E7EB] hover:bg-slate-50 text-slate-700'}`}>
-                    <div className="font-bold text-sm">{p.label}</div><div className="text-[11px] opacity-75">{p.desc}</div>
-                  </button>
-                ))}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('branding')}
+                  className="h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> Назад
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <Printer className="w-4 h-4 text-indigo-600" />
+                  <h3 className="text-sm font-semibold text-slate-900">Друк і принтери</h3>
+                  <HelpTip text="Оберіть ширину стрічки термопринтера (48 / 52 / 58 / 80 мм) або формат накладної (A5 / A4). Праворуч одразу видно живе превʼю чека." />
+                </div>
+              </div>
+              <div className="inline-flex bg-slate-100 p-1 rounded-lg text-xs">
+                <button type="button" onClick={() => setPrintSub('profiles')} className={`px-3 py-1 rounded-md font-semibold ${printSub === 'profiles' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>Профілі принтера</button>
+                <button type="button" onClick={() => { setPrintSub('templates'); onNavigateTab('advanced'); }} className={`px-3 py-1 rounded-md font-semibold ${printSub === 'templates' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>HTML-шаблони документів</button>
               </div>
             </div>
-            <div className="bg-[#F3F4F6] rounded-xl border border-[#E5E7EB] p-4 flex flex-col items-center">
-              <div className="text-[11px] font-semibold text-slate-500 mb-2">Превʼю чека ({profile})</div>
-              <iframe title="Receipt preview" srcDoc={previewHtml} style={{ width: previewWidth, minHeight: 390 }} className="bg-white rounded-lg border border-[#E5E7EB] shadow-sm" />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 space-y-4">
+                <div className="flex items-center gap-2.5"><Printer className="w-4 h-4 text-indigo-600" /><h3 className="text-sm font-semibold text-slate-900">Профіль ширини паперу / принтера</h3></div>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  {PRINTER_PROFILES.map(p => (
+                    <button key={p.id} onClick={() => onSaveSettings({ printer_profile: p.id })} className={`p-3 rounded-xl border text-left ${profile === p.id ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-[#E5E7EB] hover:bg-slate-50 text-slate-700'}`}>
+                      <div className="font-bold text-sm">{p.label}</div><div className="text-[11px] opacity-75">{p.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="bg-[#F3F4F6] rounded-xl border border-[#E5E7EB] p-4 flex flex-col items-center">
+                <div className="text-[11px] font-semibold text-slate-500 mb-2">Превʼю чека ({profile})</div>
+                <iframe title="Receipt preview" srcDoc={previewHtml} style={{ width: previewWidth, minHeight: 390 }} className="bg-white rounded-lg border border-[#E5E7EB] shadow-sm" />
+              </div>
             </div>
           </div>
         );
@@ -210,17 +246,63 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
           </div>
           <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5"><Zap className="w-4 h-4 text-amber-600" /><span className="text-sm font-semibold">Автооптимізація під слабкі ПК</span></div>
-              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${perfModeActive ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{perfModeActive ? 'Швидкий режим' : 'Повна графіка'}</span>
+              <div className="flex items-center gap-2"><Zap className="w-4 h-4 text-amber-600" /><span className="text-sm font-semibold">Спрощений режим (для слабких ПК)</span><HelpTip text="Автоматично вимикає розмиття (blur), важкі тіні та зайві анімації на ПК з CPU ≤ 4 ядер або RAM ≤ 8 ГБ." /></div>
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${perfModeActive ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{perfModeActive ? 'Увімкнено' : 'Повна графіка'}</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {(['auto', 'full', 'performance'] as const).map(mode => (
+              {(['auto', 'performance', 'full'] as const).map(mode => (
                 <button key={mode} onClick={() => onSaveSettings({ perf_mode: mode })} className={`py-2 px-3 rounded-lg border text-xs font-medium ${(settings.perf_mode || 'auto') === mode ? 'bg-indigo-600 text-white border-indigo-600' : 'border-[#E5E7EB] text-slate-700'}`}>
-                  {mode === 'auto' ? 'Авто' : mode === 'full' ? 'Повна графіка' : 'Швидкий режим'}
+                  {mode === 'auto' ? 'Автоматично' : mode === 'performance' ? 'Увімкнено' : 'Вимкнено'}
                 </button>
               ))}
             </div>
             {perfInfo && <div className="p-2.5 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-[11px] font-mono text-slate-500 flex items-center gap-2"><HardDrive className="w-3.5 h-3.5" />{perfInfo.cpuModel} · {perfInfo.cpuCores} cores · {perfInfo.ramGb} GB RAM</div>}
+          </div>
+          <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 text-indigo-600" />
+                <span className="text-sm font-semibold">Оновлення програми</span>
+                <HelpTip text="Перевіряє нові релізи на GitHub (VTsesak/magazyn-pro). Ваша база даних SQLite зберігається окремо і не видаляється при оновленні." />
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">v{appVersion}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {updStatus.state === 'available' && (
+                  <button
+                    type="button"
+                    onClick={() => (window.crmAPI as any)?.updater?.download?.()}
+                    className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Завантажити v{updStatus.version}
+                  </button>
+                )}
+                {updStatus.state === 'downloaded' && (
+                  <button
+                    type="button"
+                    onClick={() => (window.crmAPI as any)?.updater?.install?.()}
+                    className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    Перезапустити та оновити
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const updater = (window.crmAPI as any)?.updater;
+                    if (!updater) { notify('Оновлення доступні у встановленій версії'); return; }
+                    setUpdStatus({ state: 'checking' });
+                    const r = await updater.check();
+                    if (r?.status === 'dev') { setUpdStatus({ state: 'up-to-date', version: appVersion }); notify('Режим розробки — автооновлення активне в .exe'); }
+                  }}
+                  className="h-8 px-3 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${updStatus.state === 'checking' ? 'animate-spin' : ''}`} /> Перевірити оновлення
+                </button>
+              </div>
+            </div>
+            {updStatus.state === 'downloading' && <div className="text-xs text-indigo-600 font-medium">Завантаження оновлення: {updStatus.percent || 0}%</div>}
+            {updStatus.state === 'up-to-date' && <div className="text-xs text-emerald-600 font-medium">У вас встановлена актуальна версія v{updStatus.version || appVersion}.</div>}
+            {updStatus.state === 'error' && <div className="text-xs text-rose-600 font-medium">Помилка перевірки: {updStatus.message}</div>}
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@ import { AlertTriangle, Clock, Plus, ShoppingCart, X } from 'lucide-react';
 import { Customer, Product, User } from '../lib/types';
 import { formatMoney } from '../lib/format';
 import { FunnelIcon, SourceIcon } from '../components/Icons';
+import { HelpTip } from '../components/HelpTip';
 
 export interface LeadCard {
   id: number;
@@ -31,28 +32,7 @@ const STAGES: Array<{ id: LeadCard['stage']; label: string; dot: string; slaHour
 
 const LOSS_REASONS = ['Дорого', 'Немає в наявності', 'Недодзвін', 'Купив в іншому місці', 'Інше'];
 
-const DEFAULT_LEADS: LeadCard[] = [
-  {
-    id: 1, title: 'Запит на павербанк Xiaomi', customer_name: 'Віктор Савченко', phone: '+380 67 111 22 33', social: '@vsavchenko',
-    source: 'instagram', stage: 'new', amount: 990, manager: 'Олена (Продавець)', note: 'Писав у Direct',
-    created_at: new Date(Date.now() - 6 * 3600000).toISOString(), stage_entered_at: new Date(Date.now() - 6 * 3600000).toISOString(),
-  },
-  {
-    id: 2, title: 'Оптовий набір чохлів iPhone 15', customer_name: 'Катерина Лисенко', phone: '+380 50 444 55 66', social: '@katya_lysenko',
-    source: 'telegram', stage: 'first_contact', amount: 2700, manager: 'Вадим (Власник)', note: 'Потрібно 6 шт. чорних',
-    created_at: new Date(Date.now() - 12 * 3600000).toISOString(), stage_entered_at: new Date(Date.now() - 12 * 3600000).toISOString(),
-  },
-  {
-    id: 3, title: 'Навушники TWS Pro ANC', customer_name: 'Ігор Мельник', phone: '+380 93 777 88 99', social: '',
-    source: 'phone', stage: 'push', amount: 1290, manager: 'Олена (Продавець)', note: 'Чекає зарплату до пʼятниці',
-    created_at: new Date(Date.now() - 30 * 3600000).toISOString(), stage_entered_at: new Date(Date.now() - 30 * 3600000).toISOString(),
-  },
-  {
-    id: 4, title: 'Лампа LED Foldable', customer_name: 'Андрій Коваленко', phone: '+380 50 123 45 67', social: '@a_kovalenko',
-    source: 'store', stage: 'won', amount: 640, manager: 'Вадим (Власник)', note: 'Готово до оформлення',
-    created_at: new Date(Date.now() - 48 * 3600000).toISOString(), stage_entered_at: new Date(Date.now() - 4 * 3600000).toISOString(),
-  },
-];
+const DEFAULT_LEADS: LeadCard[] = [];
 
 interface Props {
   user: User;
@@ -162,9 +142,9 @@ export const FunnelsPage: React.FC<Props> = ({ user, currency, settings, custome
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center"><FunnelIcon className="w-5 h-5" /></div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Воронки продажів (Kanban)</h2>
-            <p className="text-xs text-slate-500">Перетягуйте картки між етапами · SLA-контроль та перевірка правил активні</p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-bold text-slate-900">Воронки продажів</h2>
+            <HelpTip text="Перетягуйте картки лідів між етапами. Контроль часу (SLA), обовʼязкові поля та причина втрати працюють автоматично згідно з правилами у Налаштуваннях." />
           </div>
         </div>
         <button onClick={() => setAddOpen(true)} className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5">

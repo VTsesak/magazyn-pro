@@ -3,6 +3,7 @@ import { Plus, Trash2, Upload, X, Edit2, Clock, Check } from 'lucide-react';
 import { Order, User } from '../../lib/types';
 import { StoreLogo } from '../../components/StoreLogo';
 import { SourceIcon } from '../../components/Icons';
+import { HelpTip } from '../../components/HelpTip';
 import ukDict from '../../i18n/uk.json';
 import enDict from '../../i18n/en.json';
 
@@ -87,9 +88,9 @@ export const GeneralAndSourcesSettings: React.FC<Props> = ({ lang = 'uk', tab, s
         <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4">
           <div className="flex items-center gap-3.5">
             <StoreLogo mode={logoMode} initials={logoInit} color={logoColor} dataUrl={logoData} size={50} />
-            <div>
+            <div className="flex items-center gap-1.5">
               <h3 className="text-sm font-semibold text-slate-900">{gt.title}</h3>
-              <p className="text-slate-500 mt-0.5">{gt.subtitle}</p>
+              <HelpTip text={gt.subtitle} />
             </div>
           </div>
           <button

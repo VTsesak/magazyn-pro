@@ -89,9 +89,16 @@ export default function App() {
   const currency = settings.currency || '₴';
   const storeName = settings.store_name || d.appName;
 
-  const perfModeActive = settings.perf_mode === 'performance' || (settings.perf_mode !== 'full' && Boolean(perfInfo?.isWeak));
+  const browserWeak = (typeof navigator !== 'undefined') && (
+    (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+    ((navigator as any).deviceMemory && (navigator as any).deviceMemory <= 8)
+  );
+  const perfModeActive = settings.perf_mode === 'performance' || (settings.perf_mode !== 'full' && Boolean(perfInfo?.isWeak || browserWeak));
 
-  useEffect(() => { document.body.classList.toggle('perf-mode', perfModeActive); }, [perfModeActive]);
+  useEffect(() => {
+    document.body.classList.toggle('perf-mode', perfModeActive);
+    document.body.classList.toggle('low-perf-mode', perfModeActive);
+  }, [perfModeActive]);
   useEffect(() => {
     getSystemPerfInfo().then(setPerfInfo);
     dbCall('settings:getAll').then((s) => { if (s && Object.keys(s).length) setSettings(prev => ({ ...prev, ...s })); });
@@ -350,14 +357,14 @@ export default function App() {
 
       {/* ZONE 3: Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-[52px] shrink-0 bg-white border-b border-[#E5E7EB] px-5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+        <header className="h-[52px] shrink-0 bg-white border-b border-[#E5E7EB] pl-5 pr-[148px] flex items-center justify-between gap-4 app-drag select-none">
+          <div className="flex items-center gap-2 text-xs text-slate-500 app-no-drag">
             {!sidebarOpen && <button onClick={() => setSidebarOpen(true)} className="p-1.5 rounded hover:bg-slate-100 text-slate-500"><PanelLeftOpen className="w-4 h-4" /></button>}
             <span className="font-medium text-slate-700">{storeName}</span>
             <span>/</span>
             <span className="text-slate-900 font-semibold">{sectionTitle}</span>
           </div>
-          <button onClick={() => setCmdOpen(true)} className="w-full max-w-xs h-8 px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-slate-400 flex items-center gap-2 hover:border-slate-300">
+          <button onClick={() => setCmdOpen(true)} className="w-full max-w-xs h-8 px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-slate-400 flex items-center gap-2 hover:border-slate-300 app-no-drag">
             <Search className="w-3.5 h-3.5" /><span className="truncate">{t.searchPlaceholder}</span>
           </button>
         </header>

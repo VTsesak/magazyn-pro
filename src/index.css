@@ -29,20 +29,33 @@
   background: #9CA3AF;
 }
 
+/* Frameless integrated window drag regions */
+.app-drag {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 /* Weak-PC Auto-Optimization Mode (ported from Pereoblik PRO v1.3.7) */
 body.perf-mode *,
 body.perf-mode *::before,
-body.perf-mode *::after {
+body.perf-mode *::after,
+body.low-perf-mode *,
+body.low-perf-mode *::before,
+body.low-perf-mode *::after {
   animation-duration: 0.001ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-body.perf-mode [class*='shadow-'] {
+body.perf-mode [class*='shadow-'],
+body.low-perf-mode [class*='shadow-'] {
   box-shadow: none !important;
 }
-body.perf-mode .scan-flash {
+body.perf-mode .scan-flash,
+body.low-perf-mode .scan-flash {
   display: none !important;
 }
 

@@ -9,4 +9,15 @@ contextBridge.exposeInMainWorld('crmAPI', {
   invoke: (channel, payload) => ipcRenderer.invoke('db:call', { channel, payload }),
   saveAttachment: () => ipcRenderer.invoke('files:pickAttachment'),
   printHtml: (html, title) => ipcRenderer.invoke('print:html', { html, title }),
+  updater: {
+    getVersion: () => ipcRenderer.invoke('updater:version'),
+    check: () => ipcRenderer.invoke('updater:check'),
+    download: () => ipcRenderer.invoke('updater:download'),
+    install: () => ipcRenderer.invoke('updater:install'),
+    onEvent: (cb) => {
+      const handler = (_e, data) => cb(data);
+      ipcRenderer.on('updater:event', handler);
+      return () => ipcRenderer.removeListener('updater:event', handler);
+    },
+  },
 });
