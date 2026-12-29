@@ -1,0 +1,421 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
+  LogOut,
+  Plus,
+  Blocks,
+} from 'lucide-react';
+import { Customer, DocumentRecord, Expense, NavSection, Order, Product, Purchase, Supplier, SystemPerfInfo, User } from './lib/types';
+import { dbCall, getSystemPerfInfo } from './lib/api';
+import { Lang, TRANSLATIONS } from './i18n/translations';
+import { LoginScreen } from './components/LoginScreen';
+import { AdminLockModal } from './components/AdminLockModal';
+import { CommandPalette } from './components/CommandPalette';
+import { StoreLogo } from './components/StoreLogo';
+import { DashboardPage } from './pages/DashboardPage';
+import { SalesPage } from './pages/SalesPage';
+import { InventoryPage } from './pages/InventoryPage';
+import { CustomersPage } from './pages/CustomersPage';
+import { SuppliersPage } from './pages/SuppliersPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { DocumentsPage } from './pages/DocumentsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { LoyaltyProPage } from './pages/LoyaltyProPage';
+import { StocktakeProPanel } from './pages/StocktakeProPanel';
+import { ImportExportWizard } from './pages/ImportExportWizard';
+import { FunnelsPage } from './pages/FunnelsPage';
+import { FirstRunWizard } from './components/FirstRunWizard';
+import ukDict from './i18n/uk.json';
+import enDict from './i18n/en.json';
+import {
+  AddOrderIcon,
+  AnalyticsIcon,
+  BuyersIcon,
+  CategoriesIcon,
+  FunnelIcon,
+  ImportExportIcon,
+  LoyaltyIcon,
+  OrderListsIcon,
+  OrdersIcon,
+  PaymentLogIcon,
+  PereoblikIcon,
+  ProductsGridIcon,
+  SettingsGearIcon,
+  StockLevelsIcon,
+  StockMovementIcon,
+} from './components/Icons';
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [section, setSection] = useState<NavSection>('sales');
+  const [activeTab, setActiveTab] = useState<string>('orders');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [newSaleOpen, setNewSaleOpen] = useState(false);
+  const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
+
+  const [settings, setSettings] = useState<Record<string, string>>({
+    store_name: 'Магазин Pro',
+    currency: '₴',
+    monthly_plan: '150000',
+    lang: 'uk',
+    perf_mode: 'auto',
+    guest_enabled: '1',
+    blind_stocktake_staff: '1',
+    sound_enabled: '1',
+    store_logo_mode: 'generated',
+    store_logo_initials: 'MP',
+    store_logo_color: '#2563EB',
+  });
+  const [perfInfo, setPerfInfo] = useState<SystemPerfInfo | null>(null);
+
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+
+  const [lockState, setLockState] = useState<{ open: boolean; label: string; action: (() => void) | null }>({ open: false, label: '', action: null });
+
+  const lang: Lang = settings.lang === 'en' ? 'en' : 'uk';
+  const t = TRANSLATIONS[lang];
+  const d = lang === 'en' ? enDict : ukDict;
+  const isAdmin = user?.role === 'admin';
+  const currency = settings.currency || '₴';
+  const storeName = settings.store_name || d.appName;
+
+  const perfModeActive = settings.perf_mode === 'performance' || (settings.perf_mode !== 'full' && Boolean(perfInfo?.isWeak));
+
+  useEffect(() => { document.body.classList.toggle('perf-mode', perfModeActive); }, [perfModeActive]);
+  useEffect(() => {
+    getSystemPerfInfo().then(setPerfInfo);
+    dbCall('settings:getAll').then((s) => { if (s && Object.keys(s).length) setSettings(prev => ({ ...prev, ...s })); });
+    dbCall('users:listPublic').then((list: User[]) => {
+      setNeedsSetup(!list || list.length === 0);
+    });
+  }, []);
+
+  const refreshData = useCallback(async (u?: User | null) => {
+    const activeUser = u ?? user;
+    if (!activeUser) return;
+    const role = activeUser.role;
+    const [prods, ords, custs, sups, purs, exps, docs] = await Promise.all([
+      dbCall('products:list', { role }),
+      dbCall('orders:list', { role }),
+      dbCall('customers:list'),
+      dbCall('suppliers:list'),
+      dbCall('purchases:list'),
+      role === 'admin' ? dbCall('expenses:list', { role }) : Promise.resolve([]),
+      dbCall('documents:list'),
+    ]);
+    setProducts(prods || []); setOrders(ords || []); setCustomers(custs || []); setSuppliers(sups || []);
+    setPurchases(purs || []); setExpenses(exps || []); setDocuments(docs || []);
+  }, [user]);
+
+  useEffect(() => { if (user) refreshData(user); }, [user, refreshData]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdOpen(o => !o); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const navigate = (s: NavSection, tab?: string) => {
+    setSection(s);
+    const defaults: Record<NavSection, string> = {
+      dashboard: 'overview',
+      sales: 'orders',
+      inventory: 'catalog',
+      customers: 'all',
+      suppliers: 'list',
+      analytics: 'pnl',
+      documents: 'templates',
+      modules: 'stocktake',
+      settings: 'branding',
+    };
+    setActiveTab(tab || defaults[s]);
+  };
+
+  const handleSaveSettings = async (vals: Record<string, string>) => {
+    setSettings(prev => ({ ...prev, ...vals }));
+    await dbCall('settings:setMany', { values: vals, __user: user });
+  };
+
+  const requireAdmin = (label: string, action: () => void) => setLockState({ open: true, label, action });
+
+  if (needsSetup === true) {
+    return (
+      <FirstRunWizard
+        initialLang={lang}
+        onLangChange={(l) => setSettings(prev => ({ ...prev, lang: l }))}
+        onComplete={(createdUser, patch) => {
+          setSettings(prev => ({ ...prev, ...patch }));
+          setNeedsSetup(false);
+          setUser(createdUser);
+          navigate('sales', 'orders');
+        }}
+      />
+    );
+  }
+
+  if (!user) {
+    return <LoginScreen lang={lang} guestEnabled={settings.guest_enabled !== '0'} onLogin={(u) => { setUser(u); navigate(u.role === 'guest' ? 'inventory' : 'sales', u.role === 'guest' ? 'catalog' : 'orders'); }} />;
+  }
+
+  // ZONE 1: Left narrow Icon Rail with UNIQUE vector SVG icons
+  const railItems: Array<{ id: NavSection; icon: React.ReactNode; label: string }> = [
+    { id: 'sales', icon: <OrdersIcon />, label: d.nav.sales },
+    { id: 'inventory', icon: <ProductsGridIcon />, label: d.nav.inventory },
+    { id: 'analytics', icon: <AnalyticsIcon />, label: d.nav.analytics },
+    { id: 'suppliers', icon: <StockMovementIcon />, label: d.nav.suppliers },
+    { id: 'documents', icon: <OrderListsIcon />, label: d.nav.documents },
+    { id: 'modules', icon: <Blocks className="w-[18px] h-[18px]" />, label: d.nav.modules },
+    { id: 'settings', icon: <SettingsGearIcon />, label: d.nav.settings },
+  ];
+
+  const renderContextualSidebar = () => {
+    const itemBtn = (label: string, active: boolean, onClick: () => void, icon: React.ReactNode, badge?: number) => (
+      <button
+        key={label}
+        onClick={onClick}
+        className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors ${active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+      >
+        <span className="flex items-center gap-2.5 truncate">
+          <span className={active ? 'text-blue-600' : 'text-slate-400'}>{icon}</span>
+          <span>{label}</span>
+        </span>
+        {badge !== undefined && <span className={`text-[11px] font-semibold ${active ? 'text-blue-600' : 'text-slate-400'}`}>{badge}</span>}
+      </button>
+    );
+
+    switch (section) {
+      case 'sales':
+        return (
+          <>
+            {user.role !== 'guest' && (
+              <button onClick={() => { setActiveTab('orders'); setNewSaleOpen(true); }} className="w-full h-9 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5 mb-3 shadow-sm">
+                <AddOrderIcon className="w-4 h-4 text-indigo-600" /> {d.salesMenu.newOrder}
+              </button>
+            )}
+            <div className="space-y-0.5 mb-4">
+              {itemBtn(d.salesMenu.orders, activeTab === 'orders', () => setActiveTab('orders'), <OrdersIcon className="w-4 h-4" />, orders.length)}
+              {settings.use_funnels !== '0' && itemBtn(d.salesMenu.funnels, activeTab === 'funnels', () => setActiveTab('funnels'), <FunnelIcon className="w-4 h-4" />)}
+              {itemBtn(d.salesMenu.lists, activeTab === 'lists', () => setActiveTab('orders'), <OrderListsIcon className="w-4 h-4" />)}
+              {itemBtn(d.salesMenu.buyers, activeTab === 'buyers', () => setActiveTab('buyers'), <BuyersIcon className="w-4 h-4" />, customers.length)}
+            </div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 mb-1 flex items-center gap-2">
+              <span>{d.salesMenu.financeGroup}</span><span className="flex-1 h-px bg-[#E5E7EB]" />
+            </div>
+            {itemBtn(d.salesMenu.paymentLog, activeTab === 'payments', () => setActiveTab('payments'), <PaymentLogIcon className="w-4 h-4" />)}
+          </>
+        );
+      case 'inventory':
+        return (
+          <div className="space-y-0.5">
+            {itemBtn(d.catalogMenu.products, activeTab === 'catalog', () => setActiveTab('catalog'), <ProductsGridIcon className="w-4 h-4" />, products.length)}
+            {itemBtn(d.catalogMenu.stock, activeTab === 'low', () => setActiveTab('low'), <StockLevelsIcon className="w-4 h-4" />)}
+            {itemBtn(d.catalogMenu.movements, activeTab === 'out', () => setActiveTab('out'), <StockMovementIcon className="w-4 h-4" />)}
+            {itemBtn(d.catalogMenu.categories, activeTab === 'categories', () => setActiveTab('categories'), <CategoriesIcon className="w-4 h-4" />)}
+            <div className="pt-3 mt-3 border-t border-[#E5E7EB]">
+              {itemBtn(d.catalogMenu.stocktake, false, () => navigate('modules', 'stocktake'), <PereoblikIcon className="w-4 h-4" />)}
+            </div>
+          </div>
+        );
+      case 'analytics':
+        return (
+          <div className="space-y-0.5">
+            {itemBtn(d.analyticsMenu.funnels, activeTab === 'funnels', () => setActiveTab('pnl'), <FunnelIcon className="w-4 h-4" />)}
+            {itemBtn(d.analyticsMenu.orders, activeTab === 'pnl', () => setActiveTab('pnl'), <OrdersIcon className="w-4 h-4" />)}
+            {itemBtn(d.analyticsMenu.products, activeTab === 'products', () => setActiveTab('pnl'), <ProductsGridIcon className="w-4 h-4" />)}
+            {itemBtn(d.analyticsMenu.finance, activeTab === 'expenses', () => setActiveTab('expenses'), <PaymentLogIcon className="w-4 h-4" />)}
+          </div>
+        );
+      case 'suppliers':
+        return (
+          <>
+            {isAdmin && (
+              <button onClick={() => setNewPurchaseOpen(true)} className="w-full h-9 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5 mb-3 shadow-sm">
+                <Plus className="w-3.5 h-3.5 text-blue-600" /> Нова закупівля
+              </button>
+            )}
+            <div className="space-y-0.5">
+              {itemBtn('Список постачальників', activeTab === 'list', () => setActiveTab('list'), <BuyersIcon className="w-4 h-4" />, suppliers.length)}
+              {itemBtn('Прибуткові накладні', activeTab === 'purchases', () => setActiveTab('purchases'), <OrderListsIcon className="w-4 h-4" />, purchases.length)}
+            </div>
+          </>
+        );
+      case 'modules':
+        return (
+          <div className="space-y-0.5">
+            {itemBtn('Переоблік Pro', activeTab === 'stocktake', () => setActiveTab('stocktake'), <PereoblikIcon className="w-4 h-4" />)}
+            {itemBtn('Лояльність Pro', activeTab === 'loyalty', () => setActiveTab('loyalty'), <LoyaltyIcon className="w-4 h-4 text-purple-600" />)}
+            {itemBtn('Імпорт / Експорт', activeTab === 'import', () => setActiveTab('import'), <ImportExportIcon className="w-4 h-4 text-blue-500" />)}
+          </div>
+        );
+      case 'settings':
+        return (
+          <>
+            <div className="space-y-0.5 mb-4">
+              {itemBtn(d.settingsMenu.general, activeTab === 'branding', () => setActiveTab('branding'), <SettingsGearIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.sources, activeTab === 'sources', () => setActiveTab('sources'), <FunnelIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.funnels, activeTab === 'funnels', () => setActiveTab('funnels'), <FunnelIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.orders, activeTab === 'orders_cfg', () => setActiveTab('orders_cfg'), <OrdersIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.products, activeTab === 'products_cfg', () => setActiveTab('products_cfg'), <ProductsGridIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.delivery, activeTab === 'delivery', () => setActiveTab('delivery'), <StockMovementIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.finance, activeTab === 'finance', () => setActiveTab('finance'), <PaymentLogIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.printing, activeTab === 'printing', () => setActiveTab('printing'), <OrderListsIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.advanced, activeTab === 'advanced', () => setActiveTab('advanced'), <ImportExportIcon className="w-4 h-4" />)}
+              {itemBtn(d.settingsMenu.backups, activeTab === 'backups', () => setActiveTab('backups'), <ImportExportIcon className="w-4 h-4" />)}
+            </div>
+            {isAdmin && (
+              <>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 mb-1 flex items-center gap-2">
+                  <span>{d.settingsMenu.accessGroup}</span><span className="flex-1 h-px bg-[#E5E7EB]" />
+                </div>
+                {itemBtn(d.settingsMenu.users, activeTab === 'users', () => setActiveTab('users'), <BuyersIcon className="w-4 h-4" />)}
+                {itemBtn(d.settingsMenu.audit, activeTab === 'audit', () => setActiveTab('audit'), <OrderListsIcon className="w-4 h-4" />)}
+              </>
+            )}
+          </>
+        );
+      default:
+        return (
+          <div className="space-y-0.5">
+            {itemBtn('Огляд дня', true, () => {}, <AnalyticsIcon className="w-4 h-4" />)}
+          </div>
+        );
+    }
+  };
+
+  const sectionTitle = railItems.find(r => r.id === section)?.label || 'Воронки';
+
+  return (
+    <div className="h-screen w-screen flex bg-[#F9FAFB] overflow-hidden text-slate-900">
+      {/* ZONE 1: Icon Rail */}
+      <aside className="w-[60px] shrink-0 bg-[#F3F4F6] border-r border-[#E5E7EB] flex flex-col items-center py-3 justify-between">
+        <div className="flex flex-col items-center gap-1.5">
+          <button onClick={() => navigate('dashboard')} title={storeName} className="mb-2">
+            <StoreLogo mode={settings.store_logo_mode} initials={settings.store_logo_initials} color={settings.store_logo_color} dataUrl={settings.store_logo_data} size={36} />
+          </button>
+          {railItems.map(item => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => navigate(item.id)}
+                title={item.label}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${active ? 'bg-white text-blue-600 border border-[#E5E7EB] shadow-sm' : 'text-slate-500 hover:bg-white/70 hover:text-slate-800'}`}
+              >
+                {item.icon}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-col items-center gap-2">
+          <div className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center" style={{ backgroundColor: user.avatar_color }}>{user.name.charAt(0).toUpperCase()}</div>
+          <button onClick={() => setUser(null)} title={t.auth.switchUser} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white hover:text-red-600"><LogOut className="w-4 h-4" /></button>
+        </div>
+      </aside>
+
+      {/* ZONE 2: Contextual Sidebar */}
+      {sidebarOpen && (
+        <aside className="w-[238px] shrink-0 bg-white border-r border-[#E5E7EB] flex flex-col p-3.5 overflow-y-auto">
+          <div className="flex items-center justify-between mb-3 px-1">
+            <span className="text-[15px] font-semibold text-slate-900 truncate">{sectionTitle}</span>
+            <button onClick={() => setSidebarOpen(false)} className="p-1 rounded hover:bg-slate-100 text-slate-400"><PanelLeftClose className="w-3.5 h-3.5" /></button>
+          </div>
+          {renderContextualSidebar()}
+          <div className="mt-auto pt-3 border-t border-[#E5E7EB] space-y-2 px-1">
+            <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>{d.dbSaved}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-800 truncate">{user.name}</div>
+                <div className="text-[10px] text-slate-500">{d.roles[user.role]}</div>
+              </div>
+              <button onClick={() => handleSaveSettings({ lang: lang === 'uk' ? 'en' : 'uk' })} className="px-2 py-0.5 rounded border border-[#E5E7EB] text-[10px] font-semibold text-slate-600 hover:bg-slate-50">{lang.toUpperCase()}</button>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* ZONE 3: Main Workspace */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="h-[52px] shrink-0 bg-white border-b border-[#E5E7EB] px-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            {!sidebarOpen && <button onClick={() => setSidebarOpen(true)} className="p-1.5 rounded hover:bg-slate-100 text-slate-500"><PanelLeftOpen className="w-4 h-4" /></button>}
+            <span className="font-medium text-slate-700">{storeName}</span>
+            <span>/</span>
+            <span className="text-slate-900 font-semibold">{sectionTitle}</span>
+          </div>
+          <button onClick={() => setCmdOpen(true)} className="w-full max-w-xs h-8 px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-slate-400 flex items-center gap-2 hover:border-slate-300">
+            <Search className="w-3.5 h-3.5" /><span className="truncate">{t.searchPlaceholder}</span>
+          </button>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-6">
+          {section === 'dashboard' && (
+            <DashboardPage lang={lang} user={user} currency={currency} monthlyPlan={Number(settings.monthly_plan || 150000)} orders={orders} products={products} expenses={expenses} onNavigate={navigate} onNewSale={() => { navigate('sales', 'orders'); setNewSaleOpen(true); }} />
+          )}
+          {section === 'sales' && activeTab === 'funnels' && (
+            <FunnelsPage user={user} currency={currency} settings={settings} customers={customers} products={products} onSaveSettings={handleSaveSettings} onCreateOrderFromLead={() => { setActiveTab('orders'); setNewSaleOpen(true); }} />
+          )}
+          {section === 'sales' && activeTab === 'buyers' && (
+            <CustomersPage lang={lang} user={user} currency={currency} customers={customers} orders={orders} onRefresh={() => refreshData()} />
+          )}
+          {section === 'sales' && activeTab !== 'buyers' && activeTab !== 'funnels' && (
+            <SalesPage lang={lang} user={user} currency={currency} settings={settings} activeTab={activeTab} orders={orders} products={products} customers={customers} newSaleOpen={newSaleOpen} onOpenNewSale={() => { setActiveTab('orders'); setNewSaleOpen(true); }} onCloseNewSale={() => setNewSaleOpen(false)} onSaveSettings={handleSaveSettings} onRefresh={() => refreshData()} />
+          )}
+          {section === 'inventory' && (
+            <InventoryPage lang={lang} user={user} currency={currency} storeName={storeName} activeTab={activeTab} products={products} soundEnabled={settings.sound_enabled !== '0'} blindForStaff={settings.blind_stocktake_staff !== '0'} onRefresh={() => refreshData()} requireAdmin={requireAdmin} />
+          )}
+          {section === 'suppliers' && (
+            <SuppliersPage lang={lang} user={user} currency={currency} activeTab={activeTab} suppliers={suppliers} purchases={purchases} products={products} newPurchaseOpen={newPurchaseOpen} onOpenNewPurchase={() => setNewPurchaseOpen(true)} onCloseNewPurchase={() => setNewPurchaseOpen(false)} onRefresh={() => refreshData()} />
+          )}
+          {section === 'analytics' && (
+            <AnalyticsPage lang={lang} user={user} currency={currency} activeTab={activeTab} orders={orders} products={products} expenses={expenses} onRefresh={() => refreshData()} />
+          )}
+          {section === 'documents' && (
+            <DocumentsPage lang={lang} user={user} currency={currency} storeName={storeName} documents={documents} orders={orders} products={products} onRefresh={() => refreshData()} />
+          )}
+          {section === 'modules' && activeTab === 'stocktake' && (
+            <StocktakeProPanel lang={lang} user={user} storeName={storeName} soundEnabled={settings.sound_enabled !== '0'} blindForStaff={settings.blind_stocktake_staff !== '0'} onApproved={() => refreshData()} requireAdmin={requireAdmin} />
+          )}
+          {section === 'modules' && activeTab === 'loyalty' && (
+            <LoyaltyProPage lang={lang} user={user} currency={currency} customers={customers} settings={settings} onSaveSettings={handleSaveSettings} onRefresh={() => refreshData()} />
+          )}
+          {section === 'modules' && activeTab === 'import' && (
+            <ImportExportWizard lang={lang} user={user} orders={orders} customers={customers} products={products} onImported={() => refreshData()} />
+          )}
+          {section === 'settings' && (
+            <SettingsPage
+              lang={lang}
+              user={user}
+              activeTab={activeTab}
+              settings={settings}
+              orders={orders}
+              perfInfo={perfInfo}
+              perfModeActive={perfModeActive}
+              onSaveSettings={handleSaveSettings}
+              onNavigateTab={(tb) => setActiveTab(tb)}
+              onOpenLoyalty={() => navigate('modules', 'loyalty')}
+              requireAdmin={requireAdmin}
+            />
+          )}
+        </main>
+      </div>
+
+      <CommandPalette open={cmdOpen} lang={lang} currency={currency} products={products} orders={orders} customers={customers} onClose={() => setCmdOpen(false)} onNavigate={navigate} />
+      <AdminLockModal open={lockState.open} lang={lang} actionLabel={lockState.label} onCancel={() => setLockState({ open: false, label: '', action: null })} onVerified={() => { const fn = lockState.action; setLockState({ open: false, label: '', action: null }); if (fn) fn(); }} />
+    </div>
+  );
+}
