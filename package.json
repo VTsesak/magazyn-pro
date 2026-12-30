@@ -1,6 +1,6 @@
 {
   "name": "magazyn-pro",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Магазин Pro — офлайн десктоп-система для магазину (Переоблік PRO + Лояльність PRO)",
   "main": "electron/main.cjs",
   "author": "Магазин Pro",
@@ -12,6 +12,9 @@
     "dist:win": "vite build && electron-builder --win nsis"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "electron-updater": "^6.8.11",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",

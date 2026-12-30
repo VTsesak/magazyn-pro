@@ -13,7 +13,7 @@ interface Props {
   notify: (msg: string) => void;
 }
 
-const APP_FALLBACK_VERSION = '2.2.0';
+const APP_FALLBACK_VERSION = '2.2.1';
 
 function compareSemver(a: string, b: string) {
   const pa = a.replace(/^v/, '').split('.').map(Number);

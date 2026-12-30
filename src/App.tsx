@@ -11,6 +11,10 @@ import {
   Zap,
   Server,
   Activity,
+  Camera,
+  LayoutDashboard,
+  Menu,
+  X,
 } from 'lucide-react';
 import { Customer, DocumentRecord, Expense, NavSection, Order, Product, Purchase, Supplier, SystemPerfInfo, User } from './lib/types';
 import { dbCall, getSystemPerfInfo } from './lib/api';
@@ -34,6 +38,7 @@ import { ImportExportWizard } from './pages/ImportExportWizard';
 import { FunnelsPage } from './pages/FunnelsPage';
 import { NetworkAdminPage } from './pages/NetworkAdminPage';
 import { FirstRunWizard } from './components/FirstRunWizard';
+import { CameraBarcodeModal } from './components/CameraBarcodeModal';
 import ukDict from './i18n/uk.json';
 import enDict from './i18n/en.json';
 import {
@@ -60,6 +65,8 @@ export default function App() {
   const [section, setSection] = useState<NavSection>('sales');
   const [activeTab, setActiveTab] = useState<string>('orders');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [cameraScanOpen, setCameraScanOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [newSaleOpen, setNewSaleOpen] = useState(false);
   const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
@@ -199,7 +206,14 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginScreen lang={lang} guestEnabled={settings.guest_enabled !== '0'} onLogin={(u) => { setUser(u); navigate(u.role === 'guest' ? 'inventory' : 'sales', u.role === 'guest' ? 'catalog' : 'orders'); }} />;
+    return (
+      <LoginScreen
+        lang={lang}
+        guestEnabled={settings.guest_enabled !== '0'}
+        onLangChange={(l) => handleSaveSettings({ lang: l })}
+        onLogin={(u) => { setUser(u); navigate(u.role === 'guest' ? 'inventory' : 'sales', u.role === 'guest' ? 'catalog' : 'orders'); }}
+      />
+    );
   }
 
   // ZONE 1: Left narrow Icon Rail with UNIQUE vector SVG icons
@@ -352,8 +366,8 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex bg-[#F9FAFB] overflow-hidden text-slate-900">
-      {/* ZONE 1: Icon Rail */}
-      <aside className="w-[60px] shrink-0 bg-[#F3F4F6] border-r border-[#E5E7EB] flex flex-col items-center py-3 justify-between">
+      {/* ZONE 1: Desktop Icon Rail (hidden on mobile < 768px) */}
+      <aside className="hidden md:flex w-[60px] shrink-0 bg-[#F3F4F6] border-r border-[#E5E7EB] flex-col items-center py-3 justify-between">
         <div className="flex flex-col items-center gap-1.5">
           <button onClick={() => navigate('dashboard')} title={storeName} className="mb-2">
             <StoreLogo mode={settings.store_logo_mode} initials={settings.store_logo_initials} color={settings.store_logo_color} dataUrl={settings.store_logo_data} size={36} />
@@ -378,9 +392,9 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ZONE 2: Contextual Sidebar */}
+      {/* ZONE 2: Contextual Sidebar (desktop lg+) */}
       {sidebarOpen && (
-        <aside className="w-[238px] shrink-0 bg-white border-r border-[#E5E7EB] flex flex-col p-3.5 overflow-y-auto">
+        <aside className="hidden lg:flex w-[238px] shrink-0 bg-white border-r border-[#E5E7EB] flex-col p-3.5 overflow-y-auto">
           <div className="flex items-center justify-between mb-3 px-1">
             <span className="text-[15px] font-semibold text-slate-900 truncate">{sectionTitle}</span>
             <button onClick={() => setSidebarOpen(false)} className="p-1 rounded hover:bg-slate-100 text-slate-400"><PanelLeftClose className="w-3.5 h-3.5" /></button>
@@ -416,19 +430,37 @@ export default function App() {
 
       {/* ZONE 3: Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-[52px] shrink-0 bg-white border-b border-[#E5E7EB] pl-5 pr-[148px] flex items-center justify-between gap-4 app-drag select-none">
-          <div className="flex items-center gap-2 text-xs text-slate-500 app-no-drag">
-            {!sidebarOpen && <button onClick={() => setSidebarOpen(true)} className="p-1.5 rounded hover:bg-slate-100 text-slate-500"><PanelLeftOpen className="w-4 h-4" /></button>}
-            <span className="font-medium text-slate-700">{storeName}</span>
-            <span>/</span>
-            <span className="text-slate-900 font-semibold">{sectionTitle}</span>
+        <header className="min-h-[52px] shrink-0 bg-white border-b border-[#E5E7EB] pl-3 sm:pl-5 pr-3 md:pr-[148px] flex items-center justify-between gap-2 sm:gap-4 app-drag select-none safe-top">
+          <div className="flex items-center gap-2 text-xs text-slate-500 app-no-drag min-w-0">
+            <button onClick={() => setMobileDrawerOpen(true)} className="lg:hidden w-10 h-10 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center shrink-0" aria-label="Menu">
+              <Menu className="w-5 h-5" />
+            </button>
+            {!sidebarOpen && <button onClick={() => setSidebarOpen(true)} className="hidden lg:flex p-1.5 rounded hover:bg-slate-100 text-slate-500"><PanelLeftOpen className="w-4 h-4" /></button>}
+            <span className="font-medium text-slate-700 truncate hidden sm:inline">{storeName}</span>
+            <span className="hidden sm:inline">/</span>
+            <span className="text-slate-900 font-semibold truncate">{sectionTitle}</span>
+            {serverConn.status === 'offline' && (
+              <span className="md:hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+                {d.network.statusOfflineQueue} ({serverConn.queueCount})
+              </span>
+            )}
           </div>
-          <button onClick={() => setCmdOpen(true)} className="w-full max-w-xs h-8 px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-slate-400 flex items-center gap-2 hover:border-slate-300 app-no-drag">
-            <Search className="w-3.5 h-3.5" /><span className="truncate">{t.searchPlaceholder}</span>
-          </button>
+          <div className="flex items-center gap-1.5 app-no-drag shrink-0">
+            <button
+              type="button"
+              onClick={() => setCameraScanOpen(true)}
+              title={lang === 'en' ? 'Scan barcode with camera' : 'Сканувати штрихкод камерою'}
+              className="w-10 h-9 sm:w-9 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 flex items-center justify-center"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+            <button onClick={() => setCmdOpen(true)} className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#F9FAFB] border border-[#E5E7EB] text-xs text-slate-400 flex items-center gap-2 hover:border-slate-300 max-w-[160px] sm:max-w-xs">
+              <Search className="w-3.5 h-3.5 shrink-0" /><span className="truncate hidden sm:inline">{t.searchPlaceholder}</span>
+            </button>
+          </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6">
           {section === 'dashboard' && (
             <DashboardPage lang={lang} user={user} currency={currency} monthlyPlan={Number(settings.monthly_plan || 150000)} orders={orders} products={products} expenses={expenses} onNavigate={navigate} onNewSale={() => { navigate('sales', 'orders'); setNewSaleOpen(true); }} />
           )}
@@ -484,6 +516,111 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Mobile Floating Quick-Sale Button (2-tap sale!) */}
+      {user.role !== 'guest' && (
+        <button
+          type="button"
+          onClick={() => { navigate('sales', 'orders'); setNewSaleOpen(true); }}
+          aria-label={d.salesMenu.newOrder}
+          className="md:hidden fixed right-4 bottom-20 z-30 w-14 h-14 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white shadow-xl flex items-center justify-center"
+        >
+          <Plus className="w-6 h-6" />
+        </button>
+      )}
+
+      {/* Mobile Bottom Navigation Bar (< 768px, Android Safe Area ready, ≥44px targets) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E5E7EB] safe-bottom">
+        <div className="grid grid-cols-5 h-16 px-1">
+          {[
+            { id: 'dash', label: d.mobileNav.dashboard, icon: <LayoutDashboard className="w-5 h-5" />, active: section === 'dashboard', onClick: () => navigate('dashboard') },
+            { id: 'orders', label: d.mobileNav.orders, icon: <OrdersIcon className="w-5 h-5" />, active: section === 'sales' && activeTab !== 'funnels', onClick: () => navigate('sales', 'orders') },
+            { id: 'stock', label: d.mobileNav.stock, icon: <ProductsGridIcon className="w-5 h-5" />, active: section === 'inventory', onClick: () => navigate('inventory', 'catalog') },
+            { id: 'funnels', label: d.mobileNav.funnels, icon: <FunnelIcon className="w-5 h-5" />, active: section === 'sales' && activeTab === 'funnels', onClick: () => navigate('sales', 'funnels') },
+            { id: 'menu', label: d.mobileNav.menu, icon: <Menu className="w-5 h-5" />, active: mobileDrawerOpen, onClick: () => setMobileDrawerOpen(true) },
+          ].map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${item.active ? 'text-indigo-600' : 'text-slate-500'}`}
+            >
+              {item.icon}
+              <span className="truncate max-w-full px-0.5">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Mobile / Tablet Slide-Over Drawer */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="w-[280px] max-w-[85vw] bg-white h-full shadow-2xl border-r border-[#E5E7EB] flex flex-col p-4 overflow-y-auto safe-top safe-bottom">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#E5E7EB]">
+              <div className="flex items-center gap-2.5">
+                <StoreLogo mode={settings.store_logo_mode} initials={settings.store_logo_initials} color={settings.store_logo_color} dataUrl={settings.store_logo_data} size={34} />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 truncate">{storeName}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{user.name} · {d.roles[user.role]}</div>
+                </div>
+              </div>
+              <button type="button" onClick={() => setMobileDrawerOpen(false)} className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1 flex-1">
+              {railItems.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => { navigate(item.id); setMobileDrawerOpen(false); }}
+                  className={`w-full min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center gap-3 ${section === item.id ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+              <div className="pt-2 mt-2 border-t border-[#E5E7EB] space-y-1">
+                <button type="button" onClick={() => { navigate('modules', 'stocktake'); setMobileDrawerOpen(false); }} className="w-full min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-3">
+                  <PereoblikIcon className="w-4 h-4" /> Переоблік Pro
+                </button>
+                <button type="button" onClick={() => { navigate('modules', 'loyalty'); setMobileDrawerOpen(false); }} className="w-full min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-3">
+                  <LoyaltyIcon className="w-4 h-4 text-purple-600" /> Лояльність Pro
+                </button>
+                <button type="button" onClick={() => { navigate('settings', 'network'); setMobileDrawerOpen(false); }} className="w-full min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-3">
+                  <Server className="w-4 h-4 text-indigo-600" /> {d.settingsMenu.network}
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 mt-3 border-t border-[#E5E7EB] flex items-center justify-between gap-2">
+              <button type="button" onClick={() => handleSaveSettings({ lang: lang === 'uk' ? 'en' : 'uk' })} className="h-10 px-3 rounded-lg border border-[#E5E7EB] text-xs font-bold text-slate-700">
+                {lang === 'uk' ? 'UK → EN' : 'EN → UK'}
+              </button>
+              <button type="button" onClick={() => { setMobileDrawerOpen(false); setUser(null); }} className="h-10 px-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-1.5">
+                <LogOut className="w-4 h-4" /> {t.auth.switchUser}
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 bg-slate-900/40" onClick={() => setMobileDrawerOpen(false)} />
+        </div>
+      )}
+
+      <CameraBarcodeModal
+        open={cameraScanOpen}
+        lang={lang}
+        onClose={() => setCameraScanOpen(false)}
+        onDetected={(code) => {
+          const found = products.find(p => p.barcode === code || p.sku === code);
+          if (found) {
+            navigate('inventory', 'catalog');
+          } else {
+            navigate('sales', 'orders');
+            setNewSaleOpen(true);
+          }
+        }}
+      />
 
       <CommandPalette open={cmdOpen} lang={lang} currency={currency} products={products} orders={orders} customers={customers} onClose={() => setCmdOpen(false)} onNavigate={navigate} />
       <AdminLockModal open={lockState.open} lang={lang} actionLabel={lockState.label} onCancel={() => setLockState({ open: false, label: '', action: null })} onVerified={() => { const fn = lockState.action; setLockState({ open: false, label: '', action: null }); if (fn) fn(); }} />

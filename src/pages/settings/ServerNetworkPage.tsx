@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, CloudDownload, CloudUpload, HardDrive, RefreshCw, Server, Wifi, WifiOff } from 'lucide-react';
+import { CheckCircle2, CloudDownload, CloudUpload, HardDrive, Laptop, RefreshCw, Server, Trash2, Wifi, WifiOff } from 'lucide-react';
 import {
   connectServerWs,
   disconnectServerWs,
   flushOfflineQueue,
+  forgetSavedServer,
   getOfflineQueue,
   getServerConfig,
   pullDatabaseFromServer,
@@ -163,6 +164,22 @@ export const ServerNetworkPage: React.FC<Props> = ({ lang, user, onConnected, no
 
         {cfg.mode === 'server' && (
           <div className="space-y-4 pt-2 border-t border-[#E5E7EB]">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCfg(prev => ({ ...prev, host: '127.0.0.1', port: 4850 }))}
+                className="h-9 px-3.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-semibold inline-flex items-center gap-1.5"
+              >
+                <Laptop className="w-3.5 h-3.5" /> {nt.thisPcBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => { const clean = forgetSavedServer(); setCfg(clean); notify(nt.forgotOk); onConnected(); }}
+                className="h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> {nt.forgetBtn}
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="text-slate-500 font-semibold">{nt.hostLabel}</label>

@@ -691,8 +691,67 @@ export const SalesPage: React.FC<Props> = ({ lang, user, currency, settings, act
         </button>
       </div>
 
-      {/* Dynamic Orders Table with Expandable Row */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
+      {/* Dynamic Orders Table (Desktop/Tablet) + Touch Cards (Mobile < 640px) */}
+      <div className="sm:hidden space-y-2.5">
+        {filtered.map(o => {
+          const isOpen = expandedId === o.id;
+          const grp = STATUS_GROUPS.find(g => g.id === mapOrderToGroup(o)) || STATUS_GROUPS[0];
+          const curDel = o.delivery_enabled ? (o.delivery_service || 'novaposhta') : 'pickup';
+          return (
+            <div key={o.id} className="bg-white rounded-xl border border-[#E5E7EB] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => openOrderEditor(o)} className="font-bold text-indigo-600 text-sm font-mono">{o.order_number}</button>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${grp.pillCls}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${grp.dotCls}`} />{o.custom_status_label || grp.label}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span className="font-medium text-slate-900 truncate">{o.customer_name || o.customer_name_override || (lang === 'en' ? 'Retail' : 'Роздріб')}</span>
+                <span className="text-[11px] text-slate-400 shrink-0">{formatDateTime(o.created_at)}</span>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-[#E5E7EB]">
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+                  <DeliveryIcon id={curDel} className="w-4 h-4" />
+                  <span>{activeDeliveryOptions.find(d => d.id === curDel)?.label || curDel}</span>
+                </span>
+                <div className="text-right">
+                  <div className="font-extrabold text-slate-900 text-sm">{formatMoney(o.total, currency)}</div>
+                  {isAdmin && <div className="text-[10px] font-semibold text-emerald-600">{lang === 'en' ? 'Profit' : 'Прибуток'}: {formatMoney((o.total || 0) - Number(o.total_cost || 0), currency)}</div>}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button type="button" onClick={() => setExpandedId(isOpen ? null : o.id)} className="flex-1 min-h-[44px] rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-xs font-semibold text-slate-700 flex items-center justify-center gap-1">
+                  {isOpen ? <ChevronDown className="w-4 h-4 text-indigo-600" /> : <ChevronRight className="w-4 h-4" />}
+                  {isOpen ? (lang === 'en' ? 'Collapse' : 'Згорнути') : (lang === 'en' ? 'Details & Edit' : 'Деталі та ред.')}
+                </button>
+                <button type="button" onClick={() => setPreviewOrder(o)} className="w-11 h-11 rounded-xl border border-[#E5E7EB] bg-white flex items-center justify-center text-slate-600">
+                  <ReceiptPrintIcon className="w-4 h-4" />
+                </button>
+              </div>
+              {isOpen && (
+                <div className="pt-2 border-t border-[#E5E7EB]">
+                  <OrderExpandedCard
+                    lang={lang}
+                    order={o}
+                    isAdmin={isAdmin}
+                    canEdit={canEditField}
+                    currency={currency}
+                    settings={settings}
+                    products={products}
+                    customers={customers}
+                    deliveryOptions={activeDeliveryOptions}
+                    paymentOptions={PAYMENT_OPTIONS}
+                    onUpdateOrder={handleUpdateOrder}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {filtered.length === 0 && <div className="bg-white rounded-xl border border-[#E5E7EB] p-8 text-center text-xs text-slate-400">{ot.emptyState}</div>}
+      </div>
+
+      <div className="hidden sm:block bg-white rounded-xl border border-[#E5E7EB] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

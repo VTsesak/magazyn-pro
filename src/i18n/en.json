@@ -286,7 +286,10 @@
     "pullOk": "Database downloaded from server",
     "pushOk": "Current database uploaded to server",
     "flushQueueBtn": "Sync offline queue",
-    "flushed": "Synced actions"
+    "flushed": "Synced actions",
+    "thisPcBtn": "Server on this PC (127.0.0.1:4850)",
+    "forgetBtn": "Forget saved server",
+    "forgotOk": "Saved server cleared"
   },
   "adminMonitor": {
     "title": "Admin Panel (Live Network)",
@@ -312,5 +315,35 @@
     "stockValue": "Stock value",
     "status": "Status",
     "empty": "No data yet"
+  },
+  "login": {
+    "brandDesc": "Unified store CRM for sales, inventory, and team sync (Windows + Android).",
+    "serverMode": "Server",
+    "localMode": "Local mode",
+    "localHint": "Local SQLite database on this device",
+    "gearHint": "Tap ⚙️ in the top-right corner to connect or switch server.",
+    "serverTab": "Server",
+    "localTab": "Local",
+    "connSettings": "Connection settings",
+    "thisPcBtn": "Server on this PC (127.0.0.1:4850)",
+    "ipLabel": "Server IP address",
+    "portLabel": "Port",
+    "codeLabel": "6-digit code",
+    "deviceLabel": "Device name",
+    "testBtn": "Test",
+    "saveConnectBtn": "Save & Connect",
+    "forgetBtn": "Forget saved server",
+    "fillRequired": "Enter server IP address and 6-digit pairing code",
+    "connectedOk": "Server connection verified!",
+    "connectFailed": "Could not reach server",
+    "forgotOk": "Saved server cleared",
+    "noUsersOnServer": "No profiles found yet. Check server settings via ⚙️."
+  },
+  "mobileNav": {
+    "dashboard": "Dashboard",
+    "orders": "Orders",
+    "stock": "Stock",
+    "funnels": "Funnels",
+    "menu": "Menu"
   }
 }

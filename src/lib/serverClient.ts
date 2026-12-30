@@ -5,6 +5,8 @@ export interface ServerNetworkConfig {
   code: string;
   pcName: string;
   clientId: string;
+  sessionToken?: string;
+  saved?: boolean;
 }
 
 export interface QueuedAction {
@@ -39,6 +41,8 @@ export function getServerConfig(): ServerNetworkConfig {
         code: String(p.code || ''),
         pcName: String(p.pcName || 'Ноутбук Магазин №1'),
         clientId: String(p.clientId || `pc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+        sessionToken: String(p.sessionToken || ''),
+        saved: Boolean(p.saved || (p.host && p.code)),
       };
     }
   } catch {}
@@ -57,6 +61,17 @@ export function getServerConfig(): ServerNetworkConfig {
 export function saveServerConfig(patch: Partial<ServerNetworkConfig>): ServerNetworkConfig {
   const next = { ...getServerConfig(), ...patch };
   try { localStorage.setItem(CFG_KEY, JSON.stringify(next)); } catch {}
+  return next;
+}
+
+export function hasSavedServer(): boolean {
+  const c = getServerConfig();
+  return Boolean(c.host && c.code);
+}
+
+export function forgetSavedServer(): ServerNetworkConfig {
+  disconnectServerWs();
+  const next = saveServerConfig({ mode: 'local', host: '', port: 4850, code: '', sessionToken: '', saved: false });
   return next;
 }
 
@@ -157,6 +172,12 @@ export async function verifyServerPair(cfg: ServerNetworkConfig, user?: { name: 
   });
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  saveServerConfig({
+    ...cfg,
+    mode: 'server',
+    saved: true,
+    sessionToken: data.sessionToken || `sess_${cfg.clientId}_${Date.now()}`,
+  });
   return data;
 }
 

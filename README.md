@@ -1,12 +1,20 @@
-# Магазин Pro (Magazyn Pro) — v2.2.0
+# Магазин Pro (Magazyn Pro) — v2.2.1
 
-![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=flat-square&logo=windows)
-![Tech](https://img.shields.io/badge/Stack-Electron%20%2B%20React%20%2B%20SQLite-2563EB?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%2B%20Android%207%2B-0078D6?style=flat-square&logo=windows)
+![Tech](https://img.shields.io/badge/Stack-Electron%20%2B%20Capacitor%20%2B%20React%20%2B%20SQLite-2563EB?style=flat-square)
 ![Offline](https://img.shields.io/badge/Mode-Offline%20%2B%20LAN%20Server-10B981?style=flat-square)
 ![License](https://img.shields.io/badge/Price-Free%20%7C%20No%20Subscriptions-7C3AED?style=flat-square)
-![Version](https://img.shields.io/badge/Release-v2.2.0-F59E0B?style=flat-square)
+![Version](https://img.shields.io/badge/Release-v2.2.1-F59E0B?style=flat-square)
 
-> **Платиш за CRM щомісяця?** **Магазин Pro** — безкоштовна офлайн-CRM для одного або кількох магазинів, шоурумів, точок на ринку та Instagram-продавців. Без підписок, без хмари, без втрати даних.
+> **Платиш за CRM щомісяця?** **Магазин Pro** — безкоштовна офлайн-CRM для **Windows** та **Android** (смартфони й планшети) без підписок і втрати даних.
+
+### 💻 Ноутбук керівника + 📱 Android `.apk` + Швидкий вхід по PIN (Новинка v2.2.1)
+- **Одночасна робота на одному ПК:** запустіть **[Сервер Магазин Pro](https://github.com/VTsesak/magazyn-pro-server)** і **Магазин Pro** на одному ноутбуці → у вікні підключення натисніть **`Сервер на цьому ПК (127.0.0.1:4850)`**. Окремі папки даних гарантують відсутність конфліктів.
+- **Швидкий вхід за 2 секунди:** сервер запам'ятовується автоматично — далі обираєте свій профіль і вводите **4-значний PIN-код**. Змінити IP/порт або «Забути сервер» можна будь-коли через іконку шестерні **`⚙️`** у правому верхньому кутку екрана входу.
+- **Android-застосунок (`Магазин Pro v2.2.1.apk`, Android 7.0+ / `minSdkVersion 24`):**
+  1. Завантажте `MagazynPro-v2.2.1.apk` із розділу [Releases](https://github.com/VTsesak/magazyn-pro/releases) на телефон або планшет.
+  2. Дозвольте встановлення з невідомих джерел і встановіть `.apk`.
+  3. Натисніть **`⚙️`** на екрані входу, введіть IP:4850 + 6-значний код вашого сервера — нижня навігація, вертикальні картки, **сканер штрихкодів камерою**, швидкий продаж у 2 тапи та **офлайн-черга** працюють одразу!
 
 ### 🌐 Спільна мережа з «Сервер Магазин Pro» (Новинка v2.2.0)
 Потрібно об'єднати 2, 3, 5 або 10 комп'ютерів? Встановіть безкоштовний фоновий **[Сервер Магазин Pro](https://github.com/VTsesak/magazyn-pro-server)** на головний ПК:

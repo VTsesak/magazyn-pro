@@ -50,7 +50,7 @@ export const SettingsPage: React.FC<Props> = ({ lang, user, activeTab, settings,
   const [newUserPin, setNewUserPin] = useState('4444');
   const [printSub, setPrintSub] = useState<'profiles' | 'templates'>('profiles');
   const [updStatus, setUpdStatus] = useState<{ state: string; version?: string; percent?: number; message?: string }>({ state: 'idle' });
-  const [appVersion, setAppVersion] = useState('2.2.0');
+  const [appVersion, setAppVersion] = useState('2.2.1');
 
   useEffect(() => {
     const updater = (window.crmAPI as any)?.updater;
