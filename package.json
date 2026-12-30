@@ -1,6 +1,6 @@
 {
   "name": "magazyn-pro",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Магазин Pro — офлайн десктоп-система для магазину (Переоблік PRO + Лояльність PRO)",
   "main": "electron/main.cjs",
   "author": "Магазин Pro",

@@ -1,12 +1,20 @@
-# Магазин Pro (Magazyn Pro) — v2.0.1
+# Магазин Pro (Magazyn Pro) — v2.2.0
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=flat-square&logo=windows)
 ![Tech](https://img.shields.io/badge/Stack-Electron%20%2B%20React%20%2B%20SQLite-2563EB?style=flat-square)
-![Offline](https://img.shields.io/badge/Mode-100%25%20Offline-10B981?style=flat-square)
+![Offline](https://img.shields.io/badge/Mode-Offline%20%2B%20LAN%20Server-10B981?style=flat-square)
 ![License](https://img.shields.io/badge/Price-Free%20%7C%20No%20Subscriptions-7C3AED?style=flat-square)
-![Version](https://img.shields.io/badge/Release-v2.0.1-F59E0B?style=flat-square)
+![Version](https://img.shields.io/badge/Release-v2.2.0-F59E0B?style=flat-square)
 
-> **Платиш за CRM щомісяця?** **Магазин Pro** — безкоштовна локальна офлайн-CRM для одного чи кількох магазинів, шоурумів, точок на ринку та Instagram-продавців. Без підписок, без хмари, без втрати даних.
+> **Платиш за CRM щомісяця?** **Магазин Pro** — безкоштовна офлайн-CRM для одного або кількох магазинів, шоурумів, точок на ринку та Instagram-продавців. Без підписок, без хмари, без втрати даних.
+
+### 🌐 Спільна мережа з «Сервер Магазин Pro» (Новинка v2.2.0)
+Потрібно об'єднати 2, 3, 5 або 10 комп'ютерів? Встановіть безкоштовний фоновий **[Сервер Магазин Pro](https://github.com/VTsesak/magazyn-pro-server)** на головний ПК:
+- Підключення за 30 секунд: **`IP:4850`** + **6-значний код** (працює в LAN/Wi-Fi без інтернету або між містами через Tailscale).
+- **Офлайн-черга (захист від блекаутів):** якщо на сервері зникло світло, продажі зберігаються локально і **автоматично долітають на сервер** після відновлення зв'язку.
+- **Адмін-панель (Жива мережа):** для Адміністратора відкривається розділ `Мережа / Моніторинг` із живим складом по всіх точках, стрічкою замовлень та чистим прибутком без натискання F5.
+- **Повне inline-редагування (`✏️`):** редагування будь-якого поля замовлення, товарів, подільної оплати й доставки прямо в таблиці та розгорнутій картці.
+- **Автооновлення через GitHub Releases** та вбудована **Інструкція / Як працювати**.
 
 ---
 

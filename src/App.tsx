@@ -9,9 +9,12 @@ import {
   RefreshCw,
   BookOpen,
   Zap,
+  Server,
+  Activity,
 } from 'lucide-react';
 import { Customer, DocumentRecord, Expense, NavSection, Order, Product, Purchase, Supplier, SystemPerfInfo, User } from './lib/types';
 import { dbCall, getSystemPerfInfo } from './lib/api';
+import { connectServerWs, getServerConfig, ServerConnStatus, subscribeServerStatus } from './lib/serverClient';
 import { Lang, TRANSLATIONS } from './i18n/translations';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminLockModal } from './components/AdminLockModal';
@@ -29,6 +32,7 @@ import { LoyaltyProPage } from './pages/LoyaltyProPage';
 import { StocktakeProPanel } from './pages/StocktakeProPanel';
 import { ImportExportWizard } from './pages/ImportExportWizard';
 import { FunnelsPage } from './pages/FunnelsPage';
+import { NetworkAdminPage } from './pages/NetworkAdminPage';
 import { FirstRunWizard } from './components/FirstRunWizard';
 import ukDict from './i18n/uk.json';
 import enDict from './i18n/en.json';
@@ -60,6 +64,8 @@ export default function App() {
   const [newSaleOpen, setNewSaleOpen] = useState(false);
   const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
+  const [serverConn, setServerConn] = useState<{ status: ServerConnStatus; queueCount: number }>({ status: 'local', queueCount: 0 });
+  const [serverModeEnabled, setServerModeEnabled] = useState(() => getServerConfig().mode === 'server');
 
   const [settings, setSettings] = useState<Record<string, string>>({
     store_name: 'Магазин Pro',
@@ -128,7 +134,22 @@ export default function App() {
     setPurchases(purs || []); setExpenses(exps || []); setDocuments(docs || []);
   }, [user]);
 
-  useEffect(() => { if (user) refreshData(user); }, [user, refreshData]);
+  useEffect(() => {
+    if (user) {
+      refreshData(user);
+      connectServerWs({ name: user.name, role: user.role });
+    }
+  }, [user, refreshData]);
+
+  useEffect(() => {
+    return subscribeServerStatus((st) => {
+      setServerConn({ status: st.status, queueCount: st.queueCount });
+      setServerModeEnabled(getServerConfig().mode === 'server');
+      if (st.lastEvent?.type === 'data_changed' || st.lastEvent?.type === 'queue_flushed') {
+        refreshData();
+      }
+    });
+  }, [refreshData]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -149,6 +170,7 @@ export default function App() {
       analytics: 'pnl',
       documents: 'templates',
       modules: 'stocktake',
+      network: 'live',
       settings: 'branding',
     };
     setActiveTab(tab || defaults[s]);
@@ -188,6 +210,7 @@ export default function App() {
     { id: 'suppliers', icon: <StockMovementIcon />, label: d.nav.suppliers },
     { id: 'documents', icon: <OrderListsIcon />, label: d.nav.documents },
     { id: 'modules', icon: <Blocks className="w-[18px] h-[18px]" />, label: d.nav.modules },
+    ...(isAdmin && serverModeEnabled ? [{ id: 'network' as NavSection, icon: <Activity className="w-[18px] h-[18px]" />, label: d.nav.network }] : []),
     { id: 'settings', icon: <SettingsGearIcon />, label: d.nav.settings },
   ];
 
@@ -300,6 +323,7 @@ export default function App() {
               <span>{d.settingsMenu.systemGroup}</span><span className="flex-1 h-px bg-[#E5E7EB]" />
             </div>
             <div className="space-y-0.5">
+              {itemBtn(d.settingsMenu.network, activeTab === 'network', () => setActiveTab('network'), <Server className="w-4 h-4" />)}
               {itemBtn(d.settingsMenu.performance, activeTab === 'theme', () => setActiveTab('theme'), <Zap className="w-4 h-4" />)}
               <button
                 onClick={() => setActiveTab('updates')}
@@ -363,10 +387,22 @@ export default function App() {
           </div>
           {renderContextualSidebar()}
           <div className="mt-auto pt-3 border-t border-[#E5E7EB] space-y-2 px-1">
-            <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>{d.dbSaved}</span>
-            </div>
+            {serverConn.status === 'online' ? (
+              <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>{d.network.statusOnline}</span>
+              </div>
+            ) : serverConn.status === 'offline' ? (
+              <div className="flex items-center gap-1.5 text-[10px] text-amber-600 font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                <span>{d.network.statusOfflineQueue} ({serverConn.queueCount})</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>{d.dbSaved}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-800 truncate">{user.name}</div>
@@ -426,6 +462,9 @@ export default function App() {
           {section === 'modules' && activeTab === 'import' && (
             <ImportExportWizard lang={lang} user={user} orders={orders} customers={customers} products={products} onImported={() => refreshData()} />
           )}
+          {section === 'network' && isAdmin && (
+            <NetworkAdminPage lang={lang} currency={currency} />
+          )}
           {section === 'settings' && (
             <SettingsPage
               lang={lang}
@@ -439,6 +478,7 @@ export default function App() {
               onNavigateTab={(tb) => setActiveTab(tb)}
               onOpenLoyalty={() => navigate('modules', 'loyalty')}
               onUpdateBadgeChange={setHasAppUpdate}
+              onServerStateChange={() => { setServerModeEnabled(getServerConfig().mode === 'server'); refreshData(); }}
               requireAdmin={requireAdmin}
             />
           )}

@@ -12,6 +12,7 @@
     "suppliers": "Suppliers",
     "documents": "Documents",
     "modules": "Modules",
+    "network": "Network / Monitor",
     "settings": "Settings"
   },
   "salesMenu": {
@@ -51,6 +52,7 @@
     "users": "Users",
     "audit": "Audit log",
     "systemGroup": "SYSTEM",
+    "network": "Network / Server",
     "performance": "Language & Performance",
     "updates": "App updates",
     "guide": "Guide / How to use"
@@ -243,7 +245,72 @@
           "In Settings → Database & Backups, create manual backups, open the data folder, or restore any snapshot with Admin password confirmation."
         ],
         "tip": "On startup, the app automatically runs a daily backup and checks database health via PRAGMA integrity_check."
+      },
+      {
+        "id": "server_network",
+        "icon": "🌐",
+        "title": "Connecting multiple PCs via Magazyn Pro Server",
+        "summary": "Shared inventory and real-time sales over LAN, Tailscale, with blackout resilience",
+        "steps": [
+          "1. Install Magazyn Pro Server on your main PC and pick a portable data folder on a secondary drive (e.g. D:\\MagazynPro_ServerData\\). It runs quietly in the Windows System Tray.",
+          "2. Local network (Wi-Fi / LAN): copy IP:4850 and the 6-digit pairing code from the server. On each client PC go to Settings → Network / Server, choose Connect to Magazyn Pro Server, enter IP, port, code, and PC name, then click Verify & Connect.",
+          "3. Remote stores / cities: install free Tailscale on the server and remote PCs under one account and connect via the 100.x.x.x:4850 address shown by the server.",
+          "4. Power outage / blackout protection: keep selling! The client switches to Offline Queue mode, stores sales locally, and automatically syncs everything to the server the moment power/network returns."
+        ],
+        "tip": "Admins connected to the server get a live Network / Monitor tab showing consolidated stock, live orders, and net profit per store without hitting F5."
       }
     ]
+  },
+  "network": {
+    "title": "Network / Magazyn Pro Server",
+    "helpTip": "Connect 2–10 computers into a real-time shared store network over local Wi-Fi/LAN or remotely via Tailscale.",
+    "modeLocal": "Local (Offline)",
+    "modeLocalDesc": "Standalone mode on a single PC with its own local SQLite database.",
+    "modeServer": "Connect to Magazyn Pro Server",
+    "modeServerDesc": "Shared inventory, orders, and customers synced live across all locations.",
+    "hostLabel": "Server IP address (LAN or Tailscale)",
+    "portLabel": "Port (default 4850)",
+    "codeLabel": "6-digit pairing code",
+    "pcNameLabel": "This PC name",
+    "connectBtn": "Verify & Connect",
+    "statusLocal": "Local mode",
+    "statusOnline": "Server online",
+    "statusOfflineQueue": "Offline queue",
+    "fillRequired": "Enter server IP address and 6-digit pairing code",
+    "connectedOk": "Connected to Magazyn Pro Server!",
+    "connectFailed": "Could not connect to server",
+    "switchedLocal": "Switched to local mode",
+    "initialSyncTitle": "Initial database sync",
+    "pullDbBtn": "Download DB from server (for new terminals)",
+    "pushDbBtn": "Upload current DB to server (for main PC)",
+    "pullOk": "Database downloaded from server",
+    "pushOk": "Current database uploaded to server",
+    "flushQueueBtn": "Sync offline queue",
+    "flushed": "Synced actions"
+  },
+  "adminMonitor": {
+    "title": "Admin Panel (Live Network)",
+    "helpTip": "Visible to Administrators only. Shows consolidated multi-store stock, live WebSocket sales feed, net profit by point, and connected PCs.",
+    "refresh": "Refresh",
+    "kpiRevenue": "Today revenue (all stores)",
+    "kpiProfit": "Today net profit",
+    "kpiOrders": "Today orders",
+    "kpiPcs": "Online PCs",
+    "tabs": {
+      "orders": "Live orders",
+      "stock": "Consolidated stock",
+      "points": "Sales by point",
+      "pcs": "Connected PCs"
+    },
+    "pcUser": "Point / User",
+    "customer": "Customer",
+    "time": "Time",
+    "total": "Total",
+    "profit": "Profit",
+    "product": "Product",
+    "totalStock": "Total stock",
+    "stockValue": "Stock value",
+    "status": "Status",
+    "empty": "No data yet"
   }
 }

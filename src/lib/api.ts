@@ -1,4 +1,5 @@
 import { SystemPerfInfo, User } from './types';
+import { enqueueOfflineAction, getServerConfig, MUTATION_CHANNELS, remoteDbCall } from './serverClient';
 
 declare global {
   interface Window {
@@ -364,6 +365,17 @@ async function browserDbCall(channel: string, payload: any = {}) {
 }
 
 export async function dbCall(channel: string, payload?: any) {
+  const srvCfg = getServerConfig();
+  if (srvCfg.mode === 'server' && srvCfg.host && srvCfg.code) {
+    try {
+      return await remoteDbCall(channel, payload);
+    } catch {
+      // Server unreachable (blackout / Wi-Fi drop): fallback to local DB and queue mutations!
+      if (MUTATION_CHANNELS.has(channel)) {
+        enqueueOfflineAction(channel, payload);
+      }
+    }
+  }
   if (window.crmAPI?.isElectron) return window.crmAPI.invoke(channel, payload);
   return browserDbCall(channel, payload);
 }

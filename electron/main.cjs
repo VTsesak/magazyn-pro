@@ -681,6 +681,20 @@ app.whenReady().then(async () => {
   storeDb = await StoreDatabase.open(dataDir);
 
   ipcMain.handle('system:info', () => detectSystemPerformance());
+  ipcMain.handle('system:hostname', () => ({ hostname: os.hostname(), osInfo: `${os.type()} ${os.release()}` }));
+  ipcMain.handle('system:exportDbBase64', () => {
+    const buf = fs.readFileSync(storeDb.dbPath);
+    return buf.toString('base64');
+  });
+  ipcMain.handle('system:importDbBase64', async (_e, b64) => {
+    const buf = Buffer.from(String(b64 || ''), 'base64');
+    storeDb.createBackup('pre_server_pull');
+    const dir = storeDb.dataDir;
+    storeDb.close();
+    fs.writeFileSync(path.join(dir, 'store_crm.db'), buf);
+    storeDb = await StoreDatabase.open(dir);
+    return { ok: true };
+  });
   ipcMain.handle('system:paths', () => ({ dataDir: storeDb.dataDir, dbPath: storeDb.dbPath, backupsDir: storeDb.backupsDir, attachmentsDir: storeDb.attachmentsDir }));
   ipcMain.handle('system:chooseDataDir', async () => {
     const res = await dialog.showOpenDialog(mainWindow, { title: 'Оберіть папку для даних Магазин Pro', properties: ['openDirectory', 'createDirectory'] });

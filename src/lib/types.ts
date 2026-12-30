@@ -264,4 +264,5 @@ export type NavSection =
   | 'analytics'
   | 'documents'
   | 'modules'
+  | 'network'
   | 'settings';
