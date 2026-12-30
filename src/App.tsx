@@ -15,6 +15,11 @@ import {
   LayoutDashboard,
   Menu,
   X,
+  Monitor,
+  Store,
+  ChevronDown,
+  ChevronRight,
+  Building2,
 } from 'lucide-react';
 import { Customer, DocumentRecord, Expense, NavSection, Order, Product, Purchase, Supplier, SystemPerfInfo, User } from './lib/types';
 import { dbCall, getSystemPerfInfo } from './lib/api';
@@ -65,6 +70,7 @@ export default function App() {
   const [section, setSection] = useState<NavSection>('sales');
   const [activeTab, setActiveTab] = useState<string>('orders');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [storesTreeOpen, setStoresTreeOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [cameraScanOpen, setCameraScanOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -177,7 +183,7 @@ export default function App() {
       analytics: 'pnl',
       documents: 'templates',
       modules: 'stocktake',
-      network: 'live',
+      network: 'overview',
       settings: 'branding',
     };
     setActiveTab(tab || defaults[s]);
@@ -353,10 +359,59 @@ export default function App() {
             </div>
           </>
         );
+      case 'network': {
+        let whList: Array<{ id: string; name: string }> = [
+          { id: 'main', name: lang === 'en' ? 'Main Warehouse' : 'Основний склад' },
+          { id: 'shop', name: lang === 'en' ? 'Store #1' : 'Магазин' },
+        ];
+        try {
+          const parsed = JSON.parse(settings.warehouses_json || '[]');
+          if (Array.isArray(parsed) && parsed.length > 0) whList = parsed;
+        } catch {}
+        const nm = d.adminMonitor.sidebar;
+        return (
+          <div className="space-y-1">
+            {itemBtn(nm.overview, activeTab === 'overview' || activeTab === 'live', () => setActiveTab('overview'), <Activity className="w-4 h-4" />)}
+            {itemBtn(nm.sessions, activeTab === 'sessions', () => setActiveTab('sessions'), <Monitor className="w-4 h-4" />)}
+
+            <div className="pt-3 mt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setStoresTreeOpen(v => !v)}
+                className="w-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-700 flex items-center justify-between"
+              >
+                <span>{nm.storesGroup}</span>
+                {storesTreeOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+              </button>
+
+              {storesTreeOpen && (
+                <div className="mt-1 space-y-0.5">
+                  {itemBtn(nm.allStores, activeTab === 'all_stores', () => setActiveTab('all_stores'), <Building2 className="w-4 h-4" />, whList.length)}
+                  <div className="pl-2.5 ml-2 border-l border-slate-200 space-y-0.5 mt-1">
+                    {whList.map(w => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => setActiveTab(`store:${w.id}`)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
+                          activeTab === `store:${w.id}` ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <Store className={`w-3.5 h-3.5 shrink-0 ${activeTab === `store:${w.id}` ? 'text-indigo-600' : 'text-slate-400'}`} />
+                        <span className="truncate">{w.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
       default:
         return (
           <div className="space-y-0.5">
-            {itemBtn('Огляд дня', true, () => {}, <AnalyticsIcon className="w-4 h-4" />)}
+            {itemBtn(d.adminMonitor.sidebar.overview, true, () => {}, <AnalyticsIcon className="w-4 h-4" />)}
           </div>
         );
     }
@@ -495,7 +550,16 @@ export default function App() {
             <ImportExportWizard lang={lang} user={user} orders={orders} customers={customers} products={products} onImported={() => refreshData()} />
           )}
           {section === 'network' && isAdmin && (
-            <NetworkAdminPage lang={lang} currency={currency} />
+            <NetworkAdminPage
+              lang={lang}
+              user={user}
+              currency={currency}
+              activeSection={activeTab}
+              settings={settings}
+              onSelectSection={(tb) => setActiveTab(tb)}
+              onSaveSettings={handleSaveSettings}
+              onRefreshGlobal={() => refreshData()}
+            />
           )}
           {section === 'settings' && (
             <SettingsPage

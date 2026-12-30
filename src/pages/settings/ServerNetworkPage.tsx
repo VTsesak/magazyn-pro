@@ -7,6 +7,8 @@ import {
   forgetSavedServer,
   getOfflineQueue,
   getServerConfig,
+  humanizeServerError,
+  parseHostPort,
   pullDatabaseFromServer,
   pushDatabaseToServer,
   saveServerConfig,
@@ -60,6 +62,16 @@ export const ServerNetworkPage: React.FC<Props> = ({ lang, user, onConnected, no
     }
   };
 
+  const handleHostChange = (raw: string) => {
+    setErr('');
+    const parsed = parseHostPort(raw, cfg.port || 4850);
+    setCfg(prev => ({
+      ...prev,
+      host: parsed.host,
+      port: parsed.extractedPort ? parsed.port : prev.port,
+    }));
+  };
+
   const handleConnect = async () => {
     if (!cfg.host.trim() || !cfg.code.trim()) {
       setErr(nt.fillRequired);
@@ -68,14 +80,15 @@ export const ServerNetworkPage: React.FC<Props> = ({ lang, user, onConnected, no
     setBusy(true);
     setErr('');
     try {
-      const next = saveServerConfig({ ...cfg, mode: 'server' });
+      const parsed = parseHostPort(cfg.host, cfg.port || 4850);
+      const next = saveServerConfig({ ...cfg, host: parsed.host, port: parsed.port, mode: 'server' });
       setCfg(next);
       await verifyServerPair(next, user);
       connectServerWs(user);
       notify(nt.connectedOk);
       onConnected();
     } catch (e: any) {
-      setErr(e?.message || nt.connectFailed);
+      setErr(humanizeServerError(e, lang));
     } finally {
       setBusy(false);
     }
@@ -185,8 +198,15 @@ export const ServerNetworkPage: React.FC<Props> = ({ lang, user, onConnected, no
                 <label className="text-slate-500 font-semibold">{nt.hostLabel}</label>
                 <input
                   value={cfg.host}
-                  onChange={e => setCfg(prev => ({ ...prev, host: e.target.value }))}
-                  placeholder="192.168.1.50"
+                  onChange={e => handleHostChange(e.target.value)}
+                  onPaste={e => {
+                    const pasted = e.clipboardData?.getData('text');
+                    if (pasted && (pasted.includes(':') || /^https?:\/\//i.test(pasted))) {
+                      e.preventDefault();
+                      handleHostChange(pasted);
+                    }
+                  }}
+                  placeholder="192.168.1.221"
                   className="w-full h-9 px-3 mt-1 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] font-mono"
                 />
               </div>

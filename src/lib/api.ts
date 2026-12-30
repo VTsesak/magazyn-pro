@@ -351,6 +351,10 @@ async function browserDbCall(channel: string, payload: any = {}) {
     case 'audit:list':
       if (payload.role !== 'admin') return [];
       return db.audit_logs;
+    case 'audit:append':
+      addAudit(db, actor, payload.action || 'hq.action', payload.entity_type || 'system', payload.entity_id || '', payload.details || {});
+      saveDb(db);
+      return { ok: true };
     case 'backups:list': return db.backups;
     case 'backups:create': {
       const name = `magazyn_pro_manual_${now.replace(/[:.]/g, '-').slice(0, 19)}.db`;

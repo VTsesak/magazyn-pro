@@ -23,6 +23,8 @@ import {
   forgetSavedServer,
   getServerConfig,
   hasSavedServer,
+  humanizeServerError,
+  parseHostPort,
   saveServerConfig,
   ServerNetworkConfig,
   verifyServerPair,
@@ -117,6 +119,16 @@ export const LoginScreen: React.FC<Props> = ({ lang, guestEnabled, onLangChange,
     }
   };
 
+  const handleGearHostChange = (raw: string) => {
+    setGearStatus({});
+    const parsed = parseHostPort(raw, gearDraft.port || 4850);
+    setGearDraft(p => ({
+      ...p,
+      host: parsed.host,
+      port: parsed.extractedPort ? parsed.port : p.port,
+    }));
+  };
+
   const handleTestAndSaveServer = async (connectAfter: boolean) => {
     if (!gearDraft.host.trim() || !gearDraft.code.trim()) {
       setGearStatus({ ok: false, msg: lt.fillRequired });
@@ -125,7 +137,10 @@ export const LoginScreen: React.FC<Props> = ({ lang, guestEnabled, onLangChange,
     setGearBusy(true);
     setGearStatus({});
     try {
-      await verifyServerPair({ ...gearDraft, mode: 'server' }, selected);
+      const parsed = parseHostPort(gearDraft.host, gearDraft.port || 4850);
+      const cleanDraft = { ...gearDraft, host: parsed.host, port: parsed.port, mode: 'server' as const };
+      setGearDraft(cleanDraft);
+      await verifyServerPair(cleanDraft, selected);
       const updated = getServerConfig();
       setSrvCfg(updated);
       setSavedExists(true);
@@ -136,7 +151,7 @@ export const LoginScreen: React.FC<Props> = ({ lang, guestEnabled, onLangChange,
         setTimeout(() => setGearOpen(false), 500);
       }
     } catch (e: any) {
-      setGearStatus({ ok: false, msg: e?.message || lt.connectFailed });
+      setGearStatus({ ok: false, msg: humanizeServerError(e, lang) });
     } finally {
       setGearBusy(false);
     }
@@ -392,8 +407,15 @@ export const LoginScreen: React.FC<Props> = ({ lang, guestEnabled, onLangChange,
                   <label className="text-slate-500 font-semibold">{lt.ipLabel}</label>
                   <input
                     value={gearDraft.host}
-                    onChange={e => setGearDraft(p => ({ ...p, host: e.target.value }))}
-                    placeholder="192.168.1.50"
+                    onChange={e => handleGearHostChange(e.target.value)}
+                    onPaste={e => {
+                      const pasted = e.clipboardData?.getData('text');
+                      if (pasted && (pasted.includes(':') || /^https?:\/\//i.test(pasted))) {
+                        e.preventDefault();
+                        handleGearHostChange(pasted);
+                      }
+                    }}
+                    placeholder="192.168.1.221"
                     className="w-full h-10 px-3 mt-1 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] font-mono"
                   />
                 </div>

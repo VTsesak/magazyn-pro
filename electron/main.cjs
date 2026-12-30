@@ -599,6 +599,9 @@ function handleDbCall(channel, payload = {}) {
     case 'audit:list':
       if (payload.role !== 'admin') return [];
       return db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 200').all();
+    case 'audit:append':
+      storeDb.logAudit(actor, payload.action || 'hq.action', payload.entity_type || 'system', payload.entity_id || '', payload.details || {});
+      return { ok: true };
 
     case 'backups:list':
       return storeDb.listBackups();

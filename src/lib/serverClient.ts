@@ -26,8 +26,79 @@ export const MUTATION_CHANNELS = new Set([
   'customers:save', 'loyalty:adjust', 'suppliers:save', 'orders:create', 'orders:update',
   'orders:updateStatus', 'purchases:create', 'stocktakes:create', 'stocktakes:updateItem',
   'stocktakes:addNewItem', 'stocktakes:submitForReview', 'stocktakes:approve',
-  'expenses:create', 'expenses:delete', 'documents:save', 'import:bulk',
+  'expenses:create', 'expenses:delete', 'documents:save', 'import:bulk', 'audit:append',
 ]);
+
+export function parseHostPort(rawHost: string, fallbackPort = 4850): { host: string; port: number; extractedPort: boolean } {
+  let cleaned = String(rawHost || '').trim();
+  cleaned = cleaned.replace(/^(https?|wss?):\/\//i, '');
+  // Strip any path/query/hash
+  cleaned = cleaned.split('/')[0].split('?')[0].split('#')[0].trim();
+  // Match trailing :port (handle multiple accidental :port suffixes like 192.168.1.221:4850:4850)
+  const parts = cleaned.split(':');
+  if (parts.length >= 2) {
+    const hostPart = parts[0].trim();
+    const portCandidate = Number(parts[1].trim());
+    if (hostPart && Number.isInteger(portCandidate) && portCandidate >= 1 && portCandidate <= 65535) {
+      return { host: hostPart, port: portCandidate, extractedPort: true };
+    }
+    // If trailing colon with nothing yet while typing, keep hostPart without colon if second part is invalid non-empty
+    if (parts[1].trim() !== '') {
+      return { host: hostPart, port: Number(fallbackPort) || 4850, extractedPort: false };
+    }
+  }
+  return { host: cleaned, port: Number(fallbackPort) || 4850, extractedPort: false };
+}
+
+export function validateServerHost(host: string): boolean {
+  const h = String(host || '').trim();
+  if (!h || /\s/.test(h) || h.includes(':') || h.includes('/')) return false;
+  return /^[a-zA-Z0-9.-]+$/.test(h);
+}
+
+export function humanizeServerError(err: any, lang: 'uk' | 'en' = 'uk'): string {
+  const raw = String(err?.message || err || '').trim();
+  const low = raw.toLowerCase();
+  if (
+    low.includes('invalid_host') ||
+    low.includes('failed to parse url') ||
+    low.includes('invalid url') ||
+    low.includes('err_invalid_url')
+  ) {
+    return lang === 'en'
+      ? 'Check the server IP address (example: 192.168.1.221)'
+      : 'Перевірте IP-адресу сервера (приклад: 192.168.1.221)';
+  }
+  if (
+    low.includes('invalid_pair_code') ||
+    low.includes('невірний код') ||
+    low.includes('http 401') ||
+    low.includes('401')
+  ) {
+    return lang === 'en'
+      ? 'Invalid 6-digit pairing code'
+      : 'Невірний 6-значний код підключення';
+  }
+  if (low.includes('client_blocked') || low.includes('заблоковано') || low.includes('403')) {
+    return lang === 'en'
+      ? 'Access denied or this device is blocked on the server'
+      : 'Доступ заборонено або цей компʼютер заблоковано на сервері';
+  }
+  if (
+    low.includes('failed to fetch') ||
+    low.includes('networkerror') ||
+    low.includes('load failed') ||
+    low.includes('econnrefused') ||
+    low.includes('etimedout') ||
+    low.includes('aborterror') ||
+    low.includes('fetch')
+  ) {
+    return lang === 'en'
+      ? 'Server is not responding. Check that "Magazyn Pro Server" is running and both PCs are on the same Wi-Fi / Tailscale network'
+      : 'Сервер не відповідає. Перевірте, чи запущений "Сервер Магазин Pro" і чи обидва ПК в одній мережі Wi-Fi / Tailscale';
+  }
+  return raw || (lang === 'en' ? 'Could not connect to server' : 'Не вдалося підключитись до сервера');
+}
 
 export function getServerConfig(): ServerNetworkConfig {
   try {
@@ -59,9 +130,15 @@ export function getServerConfig(): ServerNetworkConfig {
 }
 
 export function saveServerConfig(patch: Partial<ServerNetworkConfig>): ServerNetworkConfig {
-  const next = { ...getServerConfig(), ...patch };
-  try { localStorage.setItem(CFG_KEY, JSON.stringify(next)); } catch {}
-  return next;
+  const prev = getServerConfig();
+  const merged = { ...prev, ...patch };
+  if (merged.host) {
+    const parsed = parseHostPort(merged.host, merged.port || 4850);
+    merged.host = parsed.host;
+    if (parsed.extractedPort || !merged.port) merged.port = parsed.port;
+  }
+  try { localStorage.setItem(CFG_KEY, JSON.stringify(merged)); } catch {}
+  return merged;
 }
 
 export function hasSavedServer(): boolean {
@@ -99,13 +176,15 @@ export function clearOfflineQueue(processedIds?: Set<string>): QueuedAction[] {
 }
 
 export function getBaseHttpUrl(cfg = getServerConfig()) {
-  const host = cfg.host.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  return `http://${host}:${cfg.port || 4850}`;
+  const parsed = parseHostPort(cfg.host, cfg.port || 4850);
+  if (!validateServerHost(parsed.host)) throw new Error('invalid_host');
+  return `http://${parsed.host}:${parsed.port}`;
 }
 
 export function getBaseWsUrl(cfg = getServerConfig()) {
-  const host = cfg.host.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  return `ws://${host}:${cfg.port || 4850}`;
+  const parsed = parseHostPort(cfg.host, cfg.port || 4850);
+  if (!validateServerHost(parsed.host)) throw new Error('invalid_host');
+  return `ws://${parsed.host}:${parsed.port}`;
 }
 
 type Listener = (state: { status: ServerConnStatus; queueCount: number; lastEvent?: any }) => void;
@@ -158,25 +237,28 @@ export async function flushOfflineQueue(): Promise<{ ok: boolean; flushed: numbe
 }
 
 export async function verifyServerPair(cfg: ServerNetworkConfig, user?: { name: string; role: string } | null) {
-  const res = await fetch(`${getBaseHttpUrl(cfg)}/api/pair/verify`, {
+  const parsed = parseHostPort(cfg.host, cfg.port || 4850);
+  if (!validateServerHost(parsed.host)) throw new Error('invalid_host');
+  const cleanCfg: ServerNetworkConfig = { ...cfg, host: parsed.host, port: parsed.port };
+  const res = await fetch(`${getBaseHttpUrl(cleanCfg)}/api/pair/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      code: cfg.code,
-      clientId: cfg.clientId,
-      pcName: cfg.pcName,
+      code: cleanCfg.code.trim(),
+      clientId: cleanCfg.clientId,
+      pcName: cleanCfg.pcName,
       userName: user?.name || 'Адміністратор',
       userRole: user?.role || 'admin',
       osInfo: navigator.platform || 'Windows',
     }),
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
   saveServerConfig({
-    ...cfg,
+    ...cleanCfg,
     mode: 'server',
     saved: true,
-    sessionToken: data.sessionToken || `sess_${cfg.clientId}_${Date.now()}`,
+    sessionToken: data.sessionToken || `sess_${cleanCfg.clientId}_${Date.now()}`,
   });
   return data;
 }
@@ -202,14 +284,32 @@ export async function remoteDbCall(channel: string, payload: any = {}) {
   return out.data;
 }
 
-export async function fetchAdminNetworkOverview() {
+export async function fetchAdminNetworkOverview(userRole = 'admin') {
+  if (userRole !== 'admin') throw new Error('403 admin_only');
   const cfg = getServerConfig();
   const res = await fetch(`${getBaseHttpUrl(cfg)}/api/admin/overview`, {
     headers: {
       'x-pair-code': cfg.code,
       'x-client-id': cfg.clientId,
-      'x-user-role': 'admin',
+      'x-user-role': userRole,
     },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function kickServerClient(clientId: string, adminUser: { id?: number; name: string; role: string }) {
+  if (adminUser.role !== 'admin') throw new Error('403 admin_only');
+  const cfg = getServerConfig();
+  const res = await fetch(`${getBaseHttpUrl(cfg)}/api/admin/kick-client`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-pair-code': cfg.code,
+      'x-client-id': cfg.clientId,
+      'x-user-role': adminUser.role,
+    },
+    body: JSON.stringify({ clientId, adminUser }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
@@ -294,7 +394,7 @@ export function connectServerWs(user?: { name: string; role: string } | null) {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data));
-        if (msg.type === 'data_changed' || msg.type === 'clients_updated') {
+        if (msg.type === 'data_changed' || msg.type === 'clients_updated' || msg.type === 'kicked') {
           notifyListeners(msg);
         }
       } catch {}
